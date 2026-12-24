@@ -1,0 +1,37 @@
+#!/bin/sh
+# Checks the formatting, compiles and runs the tests, the Elm and the Elixir half side by side. Prints "ok", or the
+# start of the first failure.
+cd "$(dirname "$0")" || exit 1
+
+need() { command -v "$1" >/dev/null || { echo "$1 is missing. Install it with: $2"; exit 1; }; }
+need mix "https://elixir-lang.org/install.html"
+need elm "npm install -g elm@0.19.3-0"
+need elm-test "npm install -g elm-test@0.19.3-0"
+
+step() { out=$("$@" 2>&1 </dev/null) || { printf 'failed: %s\n%s\n' "$*" "$out" | head -n 60; exit 1; }; }
+
+elm_half() {
+  cd assets/elm || exit 1
+  step elm make src/Main.elm --optimize --output=/dev/null
+  step elm-test
+}
+
+elixir_half() {
+  export MIX_ENV=test
+  step mix deps.get
+  # Apart from the compile below, or their messages would come first and hide the project's own.
+  step mix deps.compile
+  step mix format --check-formatted
+  step mix compile --warnings-as-errors
+  step mix test --warnings-as-errors
+}
+
+elm_out=$(mktemp) || exit 1
+trap 'rm -f "$elm_out"' EXIT
+(elm_half) >"$elm_out" &
+elm=$!
+elixir_out=$(elixir_half)
+elixir=$?
+wait "$elm" || { cat "$elm_out"; exit 1; }
+[ "$elixir" -eq 0 ] || { printf '%s\n' "$elixir_out"; exit 1; }
+echo ok

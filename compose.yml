@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-4000}:4000"
+    environment:
+      # For the address in the log: inside the container the app always listens on 4000.
+      PORT: ${PORT:-4000}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      PHX_SCHEME: ${PHX_SCHEME:-}
+      ALLOW_SIGNUPS: ${ALLOW_SIGNUPS:-}
+    volumes:
+      - data:/data
+
+volumes:
+  data:

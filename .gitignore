@@ -1,0 +1,9 @@
+_build/
+deps/
+node_modules/
+elm-stuff/
+/priv/static/built/
+.env
+/backup.tar
+mix.lock
+erl_crash.dump

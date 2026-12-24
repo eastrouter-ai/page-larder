@@ -1,0 +1,9 @@
+# Only what the Dockerfile copies.
+*
+!mix.exs
+!config/
+!lib/
+!priv/
+!assets/
+priv/static/built/
+**/elm-stuff/

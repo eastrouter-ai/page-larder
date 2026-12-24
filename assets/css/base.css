@@ -1,0 +1,338 @@
+/* Variables and plain elements, for every page. page.css is read after this and may change any of it. */
+
+:root {
+  color-scheme: light dark;
+
+  /* light-dark(on a light screen, on a dark one) */
+  --paper: light-dark(#f6f5f1, #16181b);
+  --surface: light-dark(#ffffff, #1f2226);
+  --ink: light-dark(#24272c, #e9e7e2);
+  --muted: light-dark(#5f646c, #a5a9b0);
+  --line: light-dark(#d9d6ce, #3a3f46);
+  --accent: light-dark(#23617f, #8cc6e0);
+  --on-accent: light-dark(#ffffff, #0e2430);
+  --danger: light-dark(#a3342a, #f2a59c);
+  --good: light-dark(#1d6b45, #86d3a8);
+
+  --font: system-ui, sans-serif;
+  --text-small: 0.875rem;
+  --text: 1rem;
+  --text-large: 1.25rem;
+  --text-title: 2rem;
+
+  --space-xs: 0.25rem;
+  --space-s: 0.5rem;
+  --space-m: 1rem;
+  --space-l: 2rem;
+  --space-xl: 4rem;
+
+  --width: 42rem;
+  --radius: 0.5rem;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--text) / 1.5 var(--font);
+  overflow-wrap: anywhere;
+}
+
+/* The page's column. minmax(0, …) keeps long words from making it wider than the screen. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-l);
+  max-width: var(--width);
+  margin-inline: auto;
+  padding: var(--space-l) var(--space-m);
+}
+
+@media (min-width: 640px) {
+  .layout {
+    padding: var(--space-xl) var(--space-l);
+  }
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--text-title);
+  line-height: 1.2;
+}
+
+h2,
+h3 {
+  font-size: var(--text-large);
+  line-height: 1.3;
+}
+
+a {
+  color: var(--accent);
+}
+
+label {
+  font-weight: 600;
+}
+
+button,
+input,
+textarea,
+select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-s) var(--space-m);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.1);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button.quiet {
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+button.quiet:hover {
+  color: var(--ink);
+}
+
+button.danger {
+  background: var(--danger);
+  color: var(--paper);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.problem {
+  color: var(--danger);
+}
+
+/* The parts of Parts.elm. */
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+}
+
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+}
+
+.tick {
+  display: flex;
+  gap: var(--space-s);
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.tick input {
+  flex: none;
+  width: 1.25rem;
+  min-height: 1.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+  align-items: center;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-s);
+  padding: var(--space-m);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.card-head {
+  display: flex;
+  gap: var(--space-m);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-head h2 {
+  min-width: 0;
+}
+
+.badge {
+  flex: none;
+  max-width: 50%;
+  padding: var(--space-xs) var(--space-m);
+  border: 1px solid currentColor;
+  border-radius: 2rem;
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 700;
+}
+
+.badge.good {
+  color: var(--good);
+}
+
+.badge.bad {
+  color: var(--danger);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+  gap: var(--space-s);
+  margin: 0;
+}
+
+.figures dt {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.figures dd {
+  margin: 0;
+  font-size: var(--text-large);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-s) var(--space-m) var(--space-s) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: normal;
+  text-align: start;
+  vertical-align: baseline;
+}
+
+.table th {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* A bar takes a fixed share, so that a few of them don't become wide blocks. */
+.bars {
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar {
+  flex: 0 1 calc(2.5% - 2px);
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.bar.bad {
+  background: var(--danger);
+}
+
+.connection {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.connection p {
+  padding: var(--space-s) var(--space-m);
+  background: var(--ink);
+  color: var(--paper);
+  text-align: center;
+}
+
+/* The bar above the page: who is logged in, or that nobody is. */
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-m);
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-s) var(--space-m);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-small);
+}
+
+.account p {
+  min-width: 0;
+}
+
+.account-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-s);
+}
+
+.account-form button {
+  margin-top: var(--space-s);
+}
+
+/* The text of a web page, see Article.elm. */
+blockquote,
+pre,
+ol {
+  margin: 0;
+}
+
+blockquote {
+  padding-inline-start: var(--space-m);
+  border-inline-start: 3px solid var(--line);
+}
+
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+}

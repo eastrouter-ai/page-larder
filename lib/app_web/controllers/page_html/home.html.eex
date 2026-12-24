@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>page-larder</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/built/base.css">
+    <link rel="stylesheet" href="/built/page.css">
+    <script defer src="/built/elm.js"></script>
+    <script defer src="/built/app.js"></script>
+  </head>
+  <body data-topic="page:<%= @owner_id %>" data-token="<%= @token %>">
+    <nav class="account" aria-label="Account">
+      <%= if @user.role == "demo" do %>
+        <p>You are trying page-larder without an account. What you add is deleted when you create one.</p>
+        <a href="/sign-up">Create your account</a>
+      <% else %>
+        <p><%= @user.email %></p>
+        <form method="post" action="/log-out">
+          <input type="hidden" name="_csrf_token" value="<%= Plug.CSRFProtection.get_csrf_token() %>">
+          <button class="quiet">Log out</button>
+        </form>
+      <% end %>
+    </nav>
+    <div id="elm"></div>
+    <noscript>This page needs JavaScript.</noscript>
+  </body>
+</html>
