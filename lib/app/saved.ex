@@ -146,8 +146,24 @@ defmodule App.Saved do
         around: around
       )
     else
-      _ -> change(owner_id, id, progress: progress, place_block: nil, place_sentence: nil)
+      _ ->
+        place = [progress: progress, place_block: nil, place_sentence: nil]
+
+        # A finished page keeps the words it had: an open library may still show it large. Elsewhere a percentage
+        # alone says nothing of a sentence.
+        words =
+          case progress do
+            1000 -> []
+            0 -> [around: first_sentence(owner_id, id)]
+            _ -> [around: nil]
+          end
+
+        change(owner_id, id, place ++ words)
     end
+  end
+
+  defp first_sentence(owner_id, id) do
+    if saved = get(owner_id, id), do: Sentences.around(saved.blocks, 0, 0)
   end
 
   @doc "Notes that the page is being read, so that the library can show its place."
@@ -209,7 +225,7 @@ defmodule App.Saved do
 
   defp again(saved) do
     :ok = change(saved.owner_id, saved.id, archived: false)
-    {:ok, %{id: saved.id, again: true}}
+    {:ok, %{id: saved.id, again: true, archived: saved.archived}}
   end
 
   defp insert(owner_id, page) do

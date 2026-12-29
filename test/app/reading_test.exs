@@ -15,24 +15,52 @@ defmodule App.ReadingTest do
     assert Sentences.of(block("code", "a. B. c")) == ["a. B. c"]
   end
 
-  test "the words around a place: before it, after it, and the next paragraph" do
-    blocks = [block("p", "One. Two. Three."), block("p", "Four."), block("h", "Five")]
+  test "the words of a place: its sentence alone, a long one cut between words" do
+    blocks = [block("p", "One. Two. Three."), block("code", "  a\n  b")]
 
     assert Sentences.around(blocks, 0, 1) == %{
              "sentence" => "Two.",
              "cut" => false,
-             "before" => "One.",
-             "after" => [[0, 2, "Three."]],
-             "next" => [[1, 0, "Four."]]
+             "code" => false
            }
 
-    assert %{"next" => []} = Sentences.around(blocks, 1, 0)
+    assert %{"code" => true, "sentence" => "  a\n  b"} = Sentences.around(blocks, 1, 0)
     assert Sentences.around(blocks, 0, 3) == nil
     assert Sentences.around(blocks, nil, 0) == nil
 
-    long = [block("code", String.duplicate("x", 5000))]
+    long = [block("p", String.duplicate("word ", 200))]
     assert %{"cut" => true, "sentence" => sentence} = Sentences.around(long, 0, 0)
-    assert String.length(sentence) == 401
+    assert sentence == String.trim(String.duplicate("word ", 140))
+  end
+
+  test "a page that is read to the end keeps the words of its place", %{me: me} do
+    {:ok, %{id: id}} = Saved.paste(me, "Soup", "Chop. Then wait.")
+    :ok = Saved.progress(me, id, 500, 0, 1)
+    :ok = Saved.progress(me, id, 1000)
+
+    assert [%{progress: 1000, place_block: nil, around: %{"sentence" => "Then wait."}}] =
+             Saved.list(me)
+
+    # A percentage without a sentence is not said to be at the one from before.
+    :ok = Saved.progress(me, id, 300)
+    assert [%{around: nil}] = Saved.list(me)
+  end
+
+  test "a highlight says how far in the text it is", %{me: me} do
+    {:ok, %{id: id}} = Saved.paste(me, "Soup", "Chop. Then wait.")
+
+    mark = %{"saved_id" => id, "block" => 0, "first" => 1, "last" => 1, "note" => ""}
+    {:ok, _} = App.Highlight.mark(me, Map.put(mark, "quote", "Then wait."))
+
+    assert [%{at: 333}] = App.Highlight.list(me)
+  end
+
+  test "the sentence with every word of a search comes first", %{me: me} do
+    text = String.duplicate("A leek. ", 6) <> "Soup. A leek makes soup."
+    {:ok, _} = Saved.paste(me, "Leeks", text)
+
+    assert %{results: [%{sentences: [%{sentence: 7}, %{sentence: 0} | _], more: 3}]} =
+             Search.run(me, "leek soup")
   end
 
   test "the place is kept as a sentence and a percentage", %{me: me} do

@@ -24,11 +24,11 @@ The first start builds the app, which can take a few minutes. Then open <http://
 
 ## What it does
 
-- **Keeps your place.** The library shows the sentence where you stopped, in large letters. Press it, and you are back in the middle of the text. Looking around or jumping elsewhere keeps your place, until you read on from there or choose *Read on from here*.
-- **Keeps the text.** Under *Save a page*, paste an address and press *Save*. The server keeps the title, site, date and the readable text, without menus and advertising. A page you have already comes back out of the archive, with its place, tags and highlights.
-- **Takes a pasted text.** If a page can’t be fetched, choose *Paste a text instead*. Empty lines divide paragraphs. Lines starting with `# `, `- ` or `> ` become headings, list items and quotes.
-- **Finds a word.** *Search every text* looks through titles and texts, also in the archive. Every word you type must be there. Each page shows up to five of the sentences with your words, and each leads to its place. A search can have 500 characters and lists the newest 50 matching pages.
-- **Marks passages.** Press *Mark passages* and then a sentence, and a second one in the same paragraph to take all between. Add a remark (up to 5,000 characters) and save the highlight. *Highlights* lists them all, each with the way back to the text.
+- **Keeps your place.** The library shows the sentence where you stopped, in large letters. Press it, and you are back in the middle of the text. At the end of a text, the sentence that waits in another one is there to go on with. Looking around or jumping elsewhere keeps your place, until you read on from there or choose *Read on from here*.
+- **Keeps the text.** Press *Save a page*, paste an address and press *Save*. The server keeps the title, site, date and the readable text, without menus and advertising. A page you have already comes back out of the archive, with its place, tags and highlights.
+- **Takes a pasted text.** If a page can’t be fetched, choose *or paste a text*. Empty lines divide paragraphs. Lines starting with `# `, `- ` or `> ` become headings, list items and quotes.
+- **Finds a word.** *Search* looks through titles and texts, also in the archive. Every word you type must be there. Each page shows up to five of the sentences with your words, those with all of them first, and each leads to its place. A search can have 500 characters and lists the newest 50 matching pages.
+- **Marks passages.** Press *Mark passages* and then a sentence, and a second one in the same paragraph to take all between. Add a remark (up to 5,000 characters) and save the highlight. *Highlights* lists them all, each with how far in the text it is and the way back there.
 - **Stays tidy.** Tags (up to 20 a page, 40 characters each), favourites, read, an archive, and deleting.
 - **Reads the way you like.** Three text sizes, three widths, light and dark, on a computer and in the browser of a phone.
 - **Lets you leave.** *Download everything as Markdown* gives you all pages and highlights as one file.

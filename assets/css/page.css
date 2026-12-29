@@ -8,7 +8,8 @@
 .library > .connection > .notice { position: sticky; top: 12px; z-index: 5; }
 .connection .notice-lost { justify-content: flex-start; }
 .bar .connection .notice { border-radius: 0; margin-top: 0; padding-inline: max(var(--side), calc((100% - var(--wide)) / 2 + var(--side))); }
-.top + .connection + main > .tools:first-child, .top + .connection:not(:empty) + .notice + main > .tools:first-child { border-top: 0; }
+/* The same line stands between the bar and what comes first, so the design's rule for that has to be said again. */
+.top + .connection + main > .tools:first-child, .top + .connection + .notice + main > .tools:first-child { padding-top: 14px; }
 .bar:has(.connection .notice, .notice-refused) + .read .look { top: 140px; }
 
 /* The account bar, see app.js. */
@@ -17,17 +18,8 @@
 .account button { min-height: 44px; min-width: 44px; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; white-space: nowrap; }
 .account-mail { min-width: 0; overflow-wrap: anywhere; }
 
-/* The sentence stays under its label when the title beside it is tall. */
-@media (min-width: 761px) { .stopped { grid-template-rows: auto 1fr; } }
-
-/* A button among words. */
-.kept { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
-.again { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-.original { color: var(--ink); }
-.count { margin-left: .35em; font-size: var(--t-small); font-variant-numeric: tabular-nums; opacity: .8; }
-
 /* Real data: long words, long names, many tags. */
-.stopped-title, .stopped-facts p, .page-title, .page-facts, .head-title, .text, .quote-text, .remark, .lens, .page-place, .panel-quote, .begin-how, .refused { overflow-wrap: anywhere; }
+.stopped-title, .stopped-facts p, .next-place, .next-title, .told, .page-title, .page-facts, .head-title, .text, .quote-text, .remark, .lens, .page-place, .panel-quote, .begin-how, .refused { overflow-wrap: anywhere; }
 .stopped-facts, .stopped-facts > * { min-width: 0; }
 .page > *, .quote > *, .group { min-width: 0; }
 .page-facts > span { min-width: 0; }
@@ -42,24 +34,16 @@
   .back-to { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .account-mail { max-width: 70%; }
   .top .account-trying .account-mail { max-width: none; }
-  .original { display: inline-block; padding: 11px 0; margin: -11px 0; }
 }
-
-/* The bar stays on top, so reaching into it by keyboard must not scroll the text: what takes the focus there is
-   in sight already, also inside the room that is kept free for the bar. */
-.bar :is(a, button, input, textarea) { scroll-margin-top: -72px; }
-
-/* A short sentence leaves the block lower than the facts beside it, whose button must not touch the line below. */
-@media (min-width: 761px) { .stopped-facts { padding-bottom: 28px; } }
-/* With nothing after it, nothing fades out: the sentence itself is read whole. */
-.lens.is-alone { max-height: none; padding-bottom: 14px; -webkit-mask: none; mask: none; }
 
 /* The first label of a form has nothing above it: what stands there is not seen. */
 .door-form > input[type="hidden"] + label, .door-form > .sr + label { margin-top: 0; }
 
-@media (max-width: 760px) {
-  /* The four shelves and their numbers fit beside each other. */
-  .sort .shelves button { padding: 0 8px; }
-  .sort .shelves button:first-child[aria-pressed="false"] { margin-left: -8px; }
-  .shelves .count { margin-left: .2em; }
-}
+/* In the empty library the name of the field can be pressed, as the button of that name can elsewhere. */
+.begin .line > .line-name { grid-column: 1; grid-row: 1; justify-self: start; min-height: 44px; font-weight: 500; }
+
+/* Emptied tags are a change too: the button stays, unlike in the other fields that are lines. */
+.tagging.line > input:placeholder-shown ~ .btn { display: inline-flex; }
+
+/* A subheading is as far from its text as in the design: its own margin, not that of a passage. */
+.passage:has(> h2) { margin-bottom: 0; }

@@ -27,20 +27,14 @@ type alias Saved =
     }
 
 
-{-| The words of the sentence at a place and around it. A sentence elsewhere is its block, its number there and its
-text.
+{-| The words of the sentence at a place. A very long one is cut.
 -}
 type alias Around =
-    { sentence : String
-    , cut : Bool
-    , before : String
-    , after : List ( Int, Int, String )
-    , next : List ( Int, Int, String )
-    }
+    { sentence : String, cut : Bool, code : Bool }
 
 
 type alias Highlight =
-    { id : Int, savedId : Int, block : Int, first : Int, last : Int, quote : String, note : String }
+    { id : Int, savedId : Int, block : Int, first : Int, last : Int, quote : String, note : String, at : Int }
 
 
 type alias Prefs =
@@ -52,7 +46,7 @@ type alias Part =
 
 
 type alias Hit =
-    { block : Int, sentence : Int, cut : Bool, parts : List Part }
+    { block : Int, sentence : Int, cut : Bool, code : Bool, parts : List Part }
 
 
 type alias Result_ =
@@ -157,21 +151,10 @@ savedDecoder =
 
 aroundDecoder : Decoder Around
 aroundDecoder =
-    let
-        sentences =
-            Decode.list
-                (Decode.map3 (\a b c -> ( a, b, c ))
-                    (Decode.index 0 Decode.int)
-                    (Decode.index 1 Decode.int)
-                    (Decode.index 2 Decode.string)
-                )
-    in
-    Decode.map5 Around
+    Decode.map3 Around
         (Decode.field "sentence" Decode.string)
         (Decode.field "cut" Decode.bool)
-        (Decode.field "before" Decode.string)
-        (Decode.field "after" sentences)
-        (Decode.field "next" sentences)
+        (Decode.field "code" Decode.bool)
 
 
 highlightDecoder : Decoder Highlight
@@ -184,6 +167,7 @@ highlightDecoder =
         |> with "last" Decode.int
         |> with "quote" Decode.string
         |> with "note" Decode.string
+        |> with "at" Decode.int
 
 
 prefsDecoder : Decoder Prefs
@@ -198,10 +182,11 @@ foundDecoder query =
             Decode.list (Decode.map2 Part (Decode.field "text" Decode.string) (Decode.field "found" Decode.bool))
 
         hit =
-            Decode.map4 Hit
+            Decode.map5 Hit
                 (Decode.field "block" Decode.int)
                 (Decode.field "sentence" Decode.int)
                 (Decode.field "cut" Decode.bool)
+                (Decode.field "code" Decode.bool)
                 (Decode.field "parts" parts)
     in
     Decode.map2 (Found query)

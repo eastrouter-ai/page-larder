@@ -1,18 +1,19 @@
 {
   "test": "./check",
   "walk": [
-    { "fill": "Save a page", "with": "https://sample.example/hedges" },
-    { "click": "Save" },
-    { "see": "What an old hedge can tell you" },
+    { "click": "Save a page" },
     { "fill": "Save a page", "with": "https://sample.example/clocks" },
     { "click": "Save" },
     { "see": "Why a pendulum clock runs slow in summer" },
-    { "fill": "Search every text", "with": "gridiron" },
     { "click": "Search" },
-    { "click": "A gridiron of brass and steel is handsome and fussy to build." },
-    { "see": "You’re at a sentence you searched for." },
+    { "click": "Save a page" },
+    { "fill": "Save a page", "with": "https://sample.example/hedges" },
+    { "click": "Save" },
+    { "see": "What an old hedge can tell you" },
+    { "click": "Why a pendulum clock runs slow in summer" },
+    { "see": "Delete this page" },
     { "click": "Back to Library" },
-    { "click": "Clear search" },
+    { "click": "Save a page" },
     { "see": "Not started yet" }
   ]
 }

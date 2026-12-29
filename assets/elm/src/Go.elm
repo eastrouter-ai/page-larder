@@ -129,7 +129,15 @@ keep model =
                                 | progress = Reader.progressOf here text_
                                 , placeBlock = Maybe.map .block place
                                 , placeSentence = Maybe.map .number place
-                                , around = Reader.around here text_
+                                
+                                -- At the end there is no sentence: the last one stays, as on the server.
+                                , around =
+                                    case Reader.around here text_ of
+                                        Nothing ->
+                                            saved.around
+
+                                        found ->
+                                            found
                             }
                             { model | open = Just { open | sent = here } }
                         , pushProgress text_ open.id here
@@ -176,8 +184,16 @@ show tab query model =
                 Nothing ->
                     Nothing
 
+        -- What was typed into the search and not searched for is kept.
+        typed =
+            if query == "" && closed.results == Nothing then
+                closed.query
+
+            else
+                query
+
         next =
-            { closed | tab = tab, query = query, results = results, searchProblem = "", notice = "", over = False, more = Nothing, again = Nothing, fresh = Nothing }
+            { closed | tab = tab, query = typed, results = results, searchProblem = "", notice = "", over = False, more = Nothing, again = Nothing, fresh = Nothing, passed = [], before = Nothing }
     in
     ( settle next
     , Cmd.batch
@@ -187,6 +203,9 @@ show tab query model =
 
           else
             Cmd.none
+
+        -- A refused address may be said again, if its field is out of sight.
+        , dom "gone" []
         ]
     )
 
@@ -206,6 +225,18 @@ openPage id jump model =
         Just saved ->
             ( { closed
                 | notice = ""
+                , again = Nothing
+                , before =
+                    case model.open of
+                        Just old ->
+                            if old.text /= Nothing && old.id /= id then
+                                Just old
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
                 , open =
                     Just
                         { id = id

@@ -165,64 +165,57 @@ around index whole =
         |> Maybe.map
             (\here ->
                 let
-                    same =
-                        itemsOf here.block whole
+                    code =
+                        List.head (List.drop here.block whole.blocks) |> Maybe.map .kind |> (==) (Just "code")
 
-                    following =
-                        List.head (List.drop (here.block + 1) whole.blocks)
-                            |> Maybe.andThen
-                                (\block ->
-                                    if block.kind == "p" then
-                                        Just (run (itemsOf (here.block + 1) whole) 0)
+                    words =
+                        if code then
+                            String.trimRight here.words
 
-                                    else
-                                        Nothing
-                                )
+                        else
+                            String.trim here.words
 
-                    ( words, isCut ) =
-                        cut 400 (String.trim here.words)
+                    longest =
+                        700
                 in
-                { sentence = words
-                , cut = isCut
-                , before =
-                    same
-                        |> List.filter (\one -> one.number == here.number - 1)
-                        |> List.head
-                        |> Maybe.map (\one -> Tuple.first (cut 400 (String.trim one.words)))
-                        |> Maybe.withDefault ""
-                , after = run (List.filter (\one -> one.number > here.number) same) 0
-                , next = Maybe.withDefault [] following
-                }
+                if String.length words > longest then
+                    { sentence = betweenWords (String.left longest words), cut = True, code = code }
+
+                else
+                    { sentence = words, cut = False, code = code }
             )
 
 
-run : List Item -> Int -> List ( Int, Int, String )
-run items length =
-    case items of
+{-| Without the word that the cut went through.
+-}
+betweenWords : String -> String
+betweenWords words =
+    let
+        space c =
+            c == ' ' || c == '\n' || c == '\t' || c == '\u{000D}'
+
+        fromEnd =
+            List.reverse (String.toList words)
+
+        rest =
+            dropWhile (not << space) fromEnd |> dropWhile space
+    in
+    if List.any space fromEnd then
+        String.fromList (List.reverse rest)
+
+    else
+        words
+
+
+dropWhile : (a -> Bool) -> List a -> List a
+dropWhile right list =
+    case list of
         first :: rest ->
-            let
-                ( words, _ ) =
-                    cut (700 - length) (String.trim first.words)
+            if right first then
+                dropWhile right rest
 
-                now =
-                    length + String.length words
-            in
-            ( first.block, first.number, words )
-                :: (if now < 700 then
-                        run rest now
-
-                    else
-                        []
-                   )
+            else
+                list
 
         [] ->
             []
-
-
-cut : Int -> String -> ( String, Bool )
-cut longest words =
-    if String.length words > longest then
-        ( String.left longest words ++ "…", True )
-
-    else
-        ( words, False )

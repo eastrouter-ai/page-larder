@@ -92,14 +92,9 @@ view lost model open saved =
                 :: header [ class "head" ]
                     [ h1 [ class "head-title", Ui.longTitle saved.title ] [ text saved.title ]
                     , p [ class "page-facts" ]
-                        [ if saved.url == "" then
-                            span [] [ text "Pasted text" ]
-
-                          else
-                            a [ href saved.url, target "_blank", rel "noopener noreferrer", attribute "aria-label" (saved.site ++ ", the original") ]
-                                [ text saved.site ]
+                        [ Ui.siteLink saved
                         , text " "
-                        , span [] [ text (dated saved) ]
+                        , span [ class "page-date" ] [ text (dated saved) ]
                         ]
                     ]
                 :: (case open.text of
@@ -173,7 +168,13 @@ placeLine model open =
                 (p [ classList [ ( "jump", True ), ( "is-away", open.jump == Nothing ) ], attribute "role" "status" ]
                     [ span []
                         [ text what
-                        , span [ class "jump-kept" ] [ Ui.caret, Ui.press "kept" GoToPlace [] [ text kept ] ]
+                        , span [ class "jump-kept" ] [ Ui.caret
+                            , if kept == "Read to the end." then
+                                text kept
+
+                              else
+                                Ui.press "link" GoToPlace [] [ text kept ]
+                            ]
                         ]
                     , text " "
                     , Ui.press "link" ReadOn [] [ text "Read on from here" ]
@@ -225,7 +226,12 @@ opening saved =
                       else
                         []
                      )
-                        ++ Ui.words around.sentence
+                        ++ (if around.code then
+                                [ text around.sentence ]
+
+                            else
+                                Ui.words around.sentence
+                           )
                     )
 
             Nothing ->
@@ -583,7 +589,13 @@ viewSentence shown block sentence one =
 
     in
     span (attributes ++ press ++ arriving)
-        (pieces (not pick.marking) (travels || isPlace) (isPlace && not changing) sentence 0 block.spans)
+        (if block.kind == "code" then
+            -- Code stays whole: it has no words that travel.
+            Ui.when (isPlace && not changing) Ui.caret :: pieces (not pick.marking) False False sentence 0 block.spans
+
+         else
+            pieces (not pick.marking) (travels || isPlace) (isPlace && not changing) sentence 0 block.spans
+        )
 
 
 keys : Int -> Int -> Decode.Decoder ( Msg, Bool )
@@ -815,6 +827,9 @@ ending model open saved =
                         label
                     )
                 ]
+
+        typed =
+            Dict.get saved.id model.tagDrafts
     in
     footer [ class "end" ]
         [ p [ class "end-line" ]
@@ -830,7 +845,7 @@ ending model open saved =
         , div [ class "end-acts" ]
             [ act
                 (if saved.read then
-                    "btn btn-quiet"
+                    "link"
 
                  else
                     "btn"
@@ -839,30 +854,10 @@ ending model open saved =
                 saved.read
                 "Mark as read"
                 "Mark as unread"
-            , act "btn btn-quiet" "favourite" saved.favourite "Add to favourites" "Remove from favourites"
-            , act "btn btn-quiet" "archived" saved.archived "Archive" "Take out of the archive"
-            ]
-        , Html.form [ class "tagging", onSubmit TagsSubmitted ]
-            [ label [ for "tags" ] [ text "Tags, separated by commas" ]
-            , div [ class "field" ]
-                [ input
-                    [ id "tags"
-                    , Attr.autocomplete False
-                    , attribute "autocapitalize" "off"
-                    , value (Maybe.withDefault (String.join ", " saved.tags) (Dict.get saved.id model.tagDrafts))
-                    , onInput TagsTyped
-                    ]
-                    []
-                , button [ class "btn btn-quiet" ]
-                    [ text
-                        (if open.tagsSaved then
-                            "Saved"
-
-                         else
-                            "Save tags"
-                        )
-                    ]
-                ]
+            , act "link" "favourite" saved.favourite "Add to favourites" "Remove from favourites"
+            , act "link" "archived" saved.archived "Archive" "Take out of the archive"
+            , Ui.when (not open.asked)
+                (Ui.press "link link-trouble" (DeleteAsked True) [ id "delete" ] [ text "Delete this page" ])
             ]
         , if open.asked then
             div [ class "ask", attribute "role" "alertdialog", attribute "aria-labelledby" "ask-delete" ]
@@ -892,6 +887,117 @@ ending model open saved =
                 ]
 
           else
-            Ui.press "link link-trouble" (DeleteAsked True) [ id "delete" ] [ text "Delete this page" ]
+            text ""
+        , Html.form [ class "tagging line", onSubmit TagsSubmitted ]
+            [ label [ for "tags" ] [ text "Tags" ]
+            , input
+                [ id "tags"
+                , Attr.autocomplete False
+                , attribute "autocapitalize" "off"
+                , Attr.placeholder "separated by commas"
+                , value (Maybe.withDefault (String.join ", " saved.tags) typed)
+                , onInput TagsTyped
+                ]
+                []
+            , -- Only when there is something to save.
+              Ui.when (open.tagsSaved || Maybe.withDefault False (Maybe.map ((/=) (String.join ", " saved.tags)) typed))
+                (button [ class "btn btn-quiet" ]
+                    [ text
+                        (if open.tagsSaved then
+                            "Saved"
+
+                         else
+                            "Save tags"
+                        )
+                    ]
+                )
+            ]
+        , Ui.when (not open.asked) (waiting model saved)
         , Ui.account ""
         ]
+
+
+{-| The sentence that waits in another text: the newest page that was started, else the newest one that wasn't.
+-}
+waiting : Model -> Saved -> Html Msg
+waiting model current =
+    let
+        live =
+            model.pages
+                |> List.filter
+                    (\other ->
+                        (other.id /= current.id)
+                            && not other.archived
+                            && not other.read
+                            && (other.progress < 1000)
+                            && not (List.member other.id model.passed)
+                    )
+                |> List.sortBy (\other -> negate other.id)
+                -- A percentage alone has no sentence to show.
+                |> List.filterMap (\other -> Maybe.map (Tuple.pair other) other.around)
+    in
+    case List.filter (Tuple.first >> started) live ++ List.filter (\( other, _ ) -> other.progress == 0) live of
+        ( other, around ) :: _ ->
+            let
+                begun =
+                    other.progress > 0
+
+                verb =
+                    if begun then
+                        "Read on"
+
+                    else
+                        "Start reading"
+
+                way attributes =
+                    Ui.link ("/?p=" ++ String.fromInt other.id) (NextPressed other.id) attributes
+
+                travel target =
+                    if around.cut || around.code then
+                        []
+
+                    else
+                        [ attribute "data-travel" target ]
+            in
+            section [ class "next", attribute "aria-labelledby" "next-title" ]
+                [ p [ classList [ ( "stopped-label", True ), ( "is-new", not begun ) ] ]
+                    [ text
+                        (if begun then
+                            "You also stopped here"
+
+                         else
+                            "Not started yet"
+                        )
+                    ]
+                , way
+                    (classList [ ( "next-place", True ), ( "is-code", around.code ) ]
+                        :: attribute "aria-label"
+                            ((if begun then
+                                "Read on from: "
+
+                              else
+                                "Start reading: "
+                             )
+                                ++ String.left 200 around.sentence
+                            )
+                        :: travel "self"
+                    )
+                    [ Ui.when begun Ui.caret, text around.sentence ]
+                , p [ class "next-title", id "next-title" ] [ text other.title ]
+                , p [ class "next-facts" ]
+                    [ span []
+                        [ text
+                            (if begun then
+                                String.fromInt (percent other.progress) ++ "% of " ++ minutes other
+
+                             else
+                                minutes other
+                            )
+                        ]
+                    , text " "
+                    , way (class "link" :: travel ".next-place") [ text verb ]
+                    ]
+                ]
+
+        [] ->
+            text ""

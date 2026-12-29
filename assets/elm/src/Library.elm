@@ -64,7 +64,7 @@ library lost model =
                                 , text " keeps the text, without menus and advertising, and remembers where you stopped."
                                 ]
                         )
-                    :: saveForm model
+                    :: saveForm True model
                     :: pasteForm model
                 )
             , Ui.account "account-below"
@@ -78,30 +78,166 @@ library lost model =
 
                 else
                     Nothing
+
+            said =
+                if model.saveProblem /= "" then
+                    List.take 1 (Ui.said model.saveProblem)
+
+                -- With the form open, its own reason is in sight.
+                else if model.pasteProblem /= "" && opened model /= SaveTool then
+                    List.take 1 (Ui.said model.pasteProblem)
+
+                else if model.again /= Nothing then
+                    [ strong [] [ text "You have this page already." ] ]
+
+                else
+                    []
+
+            over =
+                Ui.when (model.over && not model.told && not (List.isEmpty said))
+                    (p [ class "notice notice-refused notice-over", attribute "role" "alert" ]
+                        [ span [] said
+                        , text " "
+                        , span [ class "notice-ways" ]
+                            [ Ui.press "link" GoToAddress [] [ text "Go to the address" ]
+                            , text " "
+                            , Ui.press "link" OverClosed [] [ text "Close" ]
+                            ]
+                        ]
+                    )
         in
         div [ class "library", attribute "data-screen" "library" ]
             [ top Library
             , lost
             , notice model
-            , Ui.when (model.over && model.saveProblem /= "")
-                (p [ class "notice notice-refused notice-over", attribute "role" "alert" ]
-                    [ span [] (List.take 1 (Ui.said model.saveProblem))
-                    , Ui.press "link" GoToAddress [] [ text "Go to the address" ]
-                    ]
-                )
             , main_ []
-                (Maybe.withDefault (text "") (Maybe.map (stopped model) large)
-                    :: div [ class "tools" ] (saveForm model :: pasteForm model ++ [ searchForm model ])
-                    :: (case model.results of
-                            Just found ->
-                                results model found
+                (case model.results of
+                    Just found ->
+                        -- In the same places as below, or the search field would be made anew and lose the keyboard.
+                        text "" :: text "" :: tools model :: over :: results model found
 
-                            Nothing ->
-                                shelf model large
-                       )
+                    Nothing ->
+                        Maybe.withDefault (text "") (Maybe.map (stopped model) large)
+                            :: sort model
+                            :: tools model
+                            :: over
+                            :: shelf model large
                 )
             , Ui.account "account-below"
             ]
+
+
+{-| What is open below the shelves. While results are shown there is only the search field.
+-}
+opened : Model -> Tool
+opened model =
+    if model.results /= Nothing then
+        SearchTool
+
+    else
+        model.tool
+
+
+tools : Model -> Html Msg
+tools model =
+    case opened model of
+        NoTool ->
+            text ""
+
+        SaveTool ->
+            div [ class "tools" ] (saveForm False model :: pasteForm model)
+
+        SearchTool ->
+            div [ class "tools" ] [ searchForm model ]
+
+        TagsTool ->
+            div [ class "tools" ]
+                [ div [ class "tags", attribute "role" "group", attribute "aria-label" "Tags" ]
+                    (List.map
+                        (\tag -> Ui.press "" (TagChosen tag) [ attribute "aria-pressed" (Ui.bool (model.tag == tag)) ] [ text tag ])
+                        (tagsInUse model)
+                    )
+                ]
+
+
+tagsInUse : Model -> List String
+tagsInUse model =
+    model.pages |> List.concatMap .tags |> List.sort |> unique
+
+
+door : Model -> Tool -> String -> Bool -> String -> Html Msg
+door model tool name on words =
+    Ui.press
+        (name
+            ++ (if on then
+                    " is-on"
+
+                else
+                    ""
+               )
+        )
+        (ToolPressed tool)
+        [ attribute "aria-expanded" (Ui.bool (opened model == tool)) ]
+        [ text words ]
+
+
+{-| The one row above the list: the shelves, and the ways to the tags, the search and saving.
+-}
+sort : Model -> Html Msg
+sort model =
+    let
+        unread =
+            List.length (List.filter (onShelf Unread) model.pages)
+
+        choose which label more =
+            Ui.press ""
+                (ShelfChosen which)
+                (attribute "aria-pressed" (Ui.bool (model.shelf == which)) :: List.map Tuple.first more)
+                (text label :: List.map Tuple.second more)
+
+        -- The button is named by its shelf alone. The number is its description.
+        number =
+            if unread == 0 then
+                []
+
+            else
+                [ ( attribute "aria-description"
+                        (Data.counted unread
+                            ++ (if unread == 1 then
+                                    " page"
+
+                                else
+                                    " pages"
+                               )
+                        )
+                  , span [ class "count", attribute "aria-hidden" "true" ] [ text (" " ++ Data.counted unread) ]
+                  )
+                ]
+    in
+    div [ class "sort" ]
+        [ div [ class "shelves", attribute "role" "group", attribute "aria-label" "Shelves" ]
+            [ choose All "All" []
+            , choose Unread "Unread" number
+            , choose Favourites "Favourites" []
+            , choose Archive "Archive" []
+            , Ui.when (not (List.isEmpty (tagsInUse model)))
+                (door model
+                    TagsTool
+                    "door-tags"
+                    (model.tag /= "")
+                    (if model.tag == "" then
+                        "Tags"
+
+                     else
+                        "Tag: " ++ model.tag
+                    )
+                )
+            ]
+        , div [ class "doors" ]
+            [ door model SearchTool "door-search" False "Search"
+            , door model SaveTool "door-save" False "Save a page"
+            ]
+        ]
 
 
 notice : Model -> Html Msg
@@ -112,10 +248,10 @@ notice model =
         )
 
 
-{-| The place of one page, large, in its own text.
+{-| The place of one page, large, in its own words.
 -}
 stopped : Model -> Saved -> Html Msg
-stopped model saved =
+stopped _ saved =
     let
         readOnLink =
             Ui.link ("/?p=" ++ String.fromInt saved.id) (Opened saved.id Nothing)
@@ -123,7 +259,7 @@ stopped model saved =
         travel =
             case saved.around of
                 Just around ->
-                    if around.cut then
+                    if around.cut || around.code then
                         []
 
                     else
@@ -135,188 +271,201 @@ stopped model saved =
         begun =
             saved.progress > 0
 
-        lens around =
-            let
-                length =
-                    String.length around.sentence
-            in
-            readOnLink
-                (class
-                    ("lens "
-                        ++ (if length > 220 then
-                                "is-long"
-
-                            else if length > 100 then
-                                "is-medium"
-
-                            else
-                                "is-short"
-                           )
-                        ++ (if List.isEmpty around.after && List.isEmpty around.next then
-                                " is-alone"
-
-                            else
-                                ""
-                           )
-                    )
-                    :: attribute "aria-label"
-                        ((if begun then
-                            "Read on"
-
-                          else
-                            "Start reading"
-                         )
-                            ++ " from this sentence: "
-                            ++ around.sentence
-                        )
-                    :: travel
-                )
-                [ Ui.when (around.before /= "") (span [ class "lens-before" ] [ text around.before ])
-                , span [ class "lens-line" ]
-                    (span [ class "lens-place", attribute "data-arrive" "" ] (Ui.caret :: Ui.words around.sentence)
-                        :: (if List.isEmpty around.after then
-                                []
-
-                            else
-                                [ text " ", span [ class "lens-after" ] (run around.after) ]
-                           )
-                    )
-                , Ui.when (not (List.isEmpty around.next)) (span [ class "lens-next" ] (run around.next))
-                ]
-
-        marks =
-            highlightsOf saved.id model.highlights
-
-        markOf ( block, number, _ ) =
-            marks
-                |> List.filter (\h -> h.block == block && h.first <= number && number <= h.last)
-                |> List.head
-                |> Maybe.map .id
-
-        run sentences =
-            case sentences of
-                first :: _ ->
-                    let
-                        ( same, rest ) =
-                            while (\one -> markOf one == markOf first) sentences
-
-                        words =
-                            text (String.join " " (List.map (\( _, _, w ) -> w) same))
-                    in
-                    (if markOf first == Nothing then
-                        words
-
-                     else
-                        mark [ class "hl" ] [ words ]
-                    )
-                        :: (if List.isEmpty rest then
-                                []
-
-                            else
-                                text " " :: run rest
-                           )
-
-                [] ->
-                    []
-    in
-    section [ class "stopped", attribute "aria-labelledby" "stopped-title" ]
-        [ p [ class "stopped-label" ]
-            [ text
-                (if begun then
-                    "You stopped here"
-
-                 else
-                    "Not started yet"
-                )
-            ]
-        , Maybe.withDefault (text "") (Maybe.map lens saved.around)
-        , div [ class "stopped-facts" ]
-            [ h1 [ class "stopped-title", id "stopped-title" ] [ text saved.title ]
-            , p [] [ text (siteName saved) ]
-            , p []
-                [ text
-                    (if begun then
-                        String.fromInt (percent saved.progress) ++ "% of " ++ minutes saved
-
-                     else
-                        minutes saved
-                    )
-                ]
-            , readOnLink (class "btn btn-you" :: travel)
-                [ text
-                    (if begun then
-                        "Read on"
-
-                     else
-                        "Start reading"
-                    )
-                ]
-            ]
-        ]
-
-
-while : (a -> Bool) -> List a -> ( List a, List a )
-while right list =
-    case list of
-        first :: rest ->
-            if right first then
-                Tuple.mapFirst ((::) first) (while right rest)
+        verb =
+            if begun then
+                "Read on"
 
             else
-                ( [], list )
+                "Start reading"
 
-        [] ->
-            ( [], [] )
+        facts_ title button =
+            div [ class "stopped-facts" ]
+                (title
+                    ++ [ p [] [ text (siteName saved) ]
+                       , p [] [ text (farText (begun && not saved.read) saved) ]
+                       , readOnLink (class "btn btn-you" :: button) [ text verb ]
+                       ]
+                )
+
+        size long medium length =
+            if length > long then
+                "is-long"
+
+            else if length > medium then
+                "is-medium"
+
+            else
+                "is-short"
+
+        heading =
+            h1 [ class "stopped-title", id "stopped-title" ] [ text saved.title ]
+
+        label words =
+            p [ classList [ ( "stopped-label", True ), ( "is-new", not begun ) ] ] [ text words ]
+    in
+    section [ class "stopped", attribute "aria-labelledby" "stopped-title" ]
+        (case saved.around of
+            Just around ->
+                [ label
+                    (if begun then
+                        "You stopped here"
+
+                     else
+                        "Not started yet"
+                    )
+                , readOnLink
+                    (class
+                        ("lens "
+                            ++ (if around.code then
+                                    "is-code"
+
+                                else
+                                    size 220 100 (String.length around.sentence)
+                               )
+                        )
+                        :: attribute "aria-label" (verb ++ " from this sentence: " ++ brief around.sentence)
+                        :: travel
+                    )
+                    [ span [ class "lens-place", attribute "data-arrive" "" ]
+                        (Ui.when begun Ui.caret
+                            :: (if around.code then
+                                    [ text around.sentence ]
+
+                                else
+                                    Ui.words around.sentence
+                               )
+                        )
+                    ]
+                , facts_ [ heading ] travel
+                ]
+
+            -- Only a percentage is known, from before: the title stands in the place of the sentence.
+            Nothing ->
+                if begun then
+                    [ label ("You stopped at " ++ String.fromInt (percent saved.progress) ++ "%")
+                    , readOnLink [ class ("lens is-title " ++ size 90 45 (String.length saved.title)) ]
+                        [ h1 [ class "lens-place", id "stopped-title" ] [ text saved.title ] ]
+                    , facts_ [] []
+                    ]
+
+                else
+                    [ label "Not started yet", facts_ [ heading ] [] ]
+        )
 
 
-saveForm : Model -> Html Msg
-saveForm model =
+{-| A very long sentence, short enough to be a name.
+-}
+brief : String -> String
+brief sentence =
+    if String.length sentence > 200 then
+        String.left 200 sentence ++ "…"
+
+    else
+        sentence
+
+
+farText : Bool -> Saved -> String
+farText begun saved =
+    if begun then
+        String.fromInt (percent saved.progress) ++ "% of " ++ minutes saved
+
+    else
+        minutes saved
+
+
+far : Saved -> Html msg
+far saved =
+    p [ class "page-far" ] [ text (farText (saved.progress > 0 && not saved.read) saved) ]
+
+
+{-| The field for an address. `first` is the empty library, where its name stands above it.
+-}
+saveForm : Bool -> Model -> Html Msg
+saveForm first model =
     let
         busy =
             model.saving /= Nothing
     in
-    Html.form [ class "save", onSubmit AddressSubmitted, Attr.novalidate True ]
-        [ div [ class "save-head" ]
-            [ label [ for "address" ] [ text "Save a page" ]
-            , Ui.when (not model.pasting) (Ui.press "link" PasteOpened [] [ text "Paste a text instead" ])
+    Html.form [ class "save line", onSubmit AddressSubmitted, Attr.novalidate True ]
+        ((if first then
+            -- The name of the field is pressed like the button of the same name in a library with pages.
+            [ Ui.press "line-name" AddressNamed [] [ text "Save a page" ]
+            , label [ for "address", class "sr" ] [ text "Save a page" ]
             ]
-        , div [ class "field" ]
-            [ input
-                ([ id "address"
-                 , type_ "url"
-                 , attribute "inputmode" "url"
-                 , Attr.autocomplete False
-                 , attribute "autocapitalize" "off"
-                 , Attr.spellcheck False
-                 , Attr.placeholder "https://"
-                 , value model.address
-                 , Attr.readonly busy
-                 , onInput AddressTyped
-                 ]
-                    ++ Ui.invalid "save" model.saveProblem
-                )
-                []
-            , button [ class "btn", Attr.disabled busy ]
-                [ text
-                    (if busy then
-                        "Saving"
 
-                     else
-                        "Save"
+          else
+            [ label [ for "address" ] [ text "Save a page" ] ]
+         )
+            ++ [ input
+                    ([ id "address"
+                     , type_ "url"
+                     , attribute "inputmode" "url"
+                     , Attr.autocomplete False
+                     , attribute "autocapitalize" "off"
+                     , Attr.spellcheck False
+                     , Attr.placeholder "https://"
+                     , value model.address
+                     , Attr.readonly busy
+                     , onInput AddressTyped
+                     ]
+                        ++ Ui.invalid "save" model.saveProblem
                     )
-                ]
-            ]
-        , Ui.refused "save" model.saveProblem
-        , case model.again of
-            Just id ->
-                p [ class "again", attribute "role" "status" ]
-                    [ text "You have this page already. "
-                    , Ui.link ("/?p=" ++ String.fromInt id) (Opened id Nothing) [ class "link" ] [ text "Open it" ]
-                    ]
+                    []
+               , Ui.when (not model.pasting) (Ui.press "link" PasteOpened [] [ text "or paste a text" ])
+               , button [ classList [ ( "btn", True ), ( "btn-quiet", model.pasting ) ], Attr.disabled busy ]
+                    [ text
+                        (if busy then
+                            "Saving"
 
-            Nothing ->
-                text ""
-        ]
+                         else
+                            "Save"
+                        )
+                    ]
+               , Ui.refused "save" model.saveProblem
+               , told model
+               ]
+        )
+
+
+{-| The address is in the library already: what is true for that page, and the way to it.
+-}
+told : Model -> Html Msg
+told model =
+    case model.again |> Maybe.andThen (\( id, archived ) -> Maybe.map (Tuple.pair archived) (find id model)) of
+        Just ( archived, saved ) ->
+            let
+                -- It may have been archived again since.
+                back =
+                    archived && not saved.archived
+
+                how =
+                    if back then
+                        " It is out of the archive again."
+
+                    else if started saved then
+                        " Your place at " ++ String.fromInt (percent saved.progress) ++ "% is kept."
+
+                    else
+                        ""
+
+                verb =
+                    if started saved && not back then
+                        "Read on"
+
+                    else
+                        "Open it"
+            in
+            p [ class "told", attribute "role" "status" ]
+                [ strong [] [ text "You have this page already." ]
+                , text (how ++ " ")
+                , Ui.link ("/?p=" ++ String.fromInt saved.id)
+                    (Opened saved.id Nothing)
+                    [ class "link", attribute "aria-label" (verb ++ ": " ++ saved.title) ]
+                    [ text verb ]
+                ]
+
+        Nothing ->
+            text ""
 
 
 pasteForm : Model -> List (Html Msg)
@@ -363,16 +512,20 @@ pasteForm model =
 
 searchForm : Model -> Html Msg
 searchForm model =
-    Html.form [ class "search", onSubmit SearchSubmitted, attribute "role" "search", Attr.novalidate True ]
-        [ label [ for "find" ] [ text "Search every text" ]
-        , div [ class "field" ]
-            [ input
-                ([ id "find", type_ "search", Attr.autocomplete False, value model.query, onInput QueryTyped ]
-                    ++ Ui.invalid "search" model.searchProblem
-                )
-                []
-            , button [ class "btn btn-quiet" ] [ text "Search" ]
-            ]
+    Html.form [ class "search line", onSubmit SearchSubmitted, attribute "role" "search", Attr.novalidate True ]
+        [ label [ for "find" ] [ text "Search" ]
+        , input
+            ([ id "find"
+             , type_ "search"
+             , Attr.autocomplete False
+             , Attr.placeholder "every text"
+             , value model.query
+             , onInput QueryTyped
+             ]
+                ++ Ui.invalid "search" model.searchProblem
+            )
+            []
+        , button [ class "btn btn-quiet" ] [ text "Search" ]
         , Ui.refused "search" model.searchProblem
         ]
 
@@ -396,9 +549,6 @@ onShelf which saved =
 shelf : Model -> Maybe Saved -> List (Html Msg)
 shelf model large =
     let
-        tags =
-            model.pages |> List.concatMap .tags |> List.sort |> unique
-
         shown =
             model.pages
                 |> List.filter
@@ -407,43 +557,8 @@ shelf model large =
                             || (onShelf model.shelf saved && (model.tag == "" || List.member model.tag saved.tags))
                     )
                 |> List.sortBy (\saved -> negate saved.id)
-
-        choose which label =
-            let
-                count =
-                    List.length (List.filter (onShelf which) model.pages)
-            in
-            -- The button is named by its shelf alone. The number is its description.
-            Ui.press ""
-                (ShelfChosen which)
-                [ attribute "aria-pressed" (Ui.bool (model.shelf == which))
-                , attribute "aria-description"
-                    (String.fromInt count
-                        ++ (if count == 1 then
-                                " page"
-
-                            else
-                                " pages"
-                           )
-                    )
-                ]
-                [ text label
-                , span [ class "count", attribute "aria-hidden" "true" ] [ text (" " ++ String.fromInt count) ]
-                ]
     in
-    [ div [ class "sort" ]
-        [ div [ class "shelves", attribute "role" "group", attribute "aria-label" "Shelves" ]
-            [ choose All "All", choose Unread "Unread", choose Favourites "Favourites", choose Archive "Archive" ]
-        , Ui.when (not (List.isEmpty tags))
-            (div [ class "tags", attribute "role" "group", attribute "aria-labelledby" "tags-label" ]
-                (span [ class "tags-label", id "tags-label" ] [ text "Tags" ]
-                    :: List.map
-                        (\tag -> Ui.press "" (TagChosen tag) [ attribute "aria-pressed" (Ui.bool (model.tag == tag)) ] [ text tag ])
-                        tags
-                )
-            )
-        ]
-    , Keyed.ul [ class "pages" ] (savingRow model ++ List.map (\saved -> ( String.fromInt saved.id, row model large saved )) shown)
+    [ Keyed.ul [ class "pages" ] (savingRow model ++ List.map (\saved -> ( String.fromInt saved.id, row model large saved )) shown)
     , Ui.when (List.isEmpty shown && model.saving == Nothing) (none model)
     , p [ class "foot" ] [ Ui.press "link" Export [] [ text "Download everything as Markdown" ] ]
     ]
@@ -530,19 +645,12 @@ savingRow model =
             []
 
 
-facts : Saved -> List (Html Msg)
-facts saved =
+{-| The site, the date and what is on.
+-}
+facts : Html Msg -> Saved -> List (Html Msg)
+facts site saved =
     List.intersperse (text " ")
-        ([ span [] [ text (siteName saved) ]
-         , span [] [ text (dated saved) ]
-         , span [] [ text (minutes saved) ]
-         ]
-            ++ (if saved.openedAt /= Nothing || saved.progress > 0 then
-                    [ span [] [ text (String.fromInt (percent saved.progress) ++ "% read") ] ]
-
-                else
-                    []
-               )
+        ([ site, span [ class "page-date" ] [ text (dated saved) ] ]
             ++ List.filterMap
                 (\( on, word ) ->
                     if on then
@@ -553,17 +661,6 @@ facts saved =
                 )
                 [ ( saved.read, "Read" ), ( saved.favourite, "Favourite" ), ( saved.archived, "Archived" ) ]
         )
-
-
-{-| The saved original, for quoting.
--}
-original : Saved -> List (Html msg)
-original saved =
-    if saved.url == "" then
-        []
-
-    else
-        [ text " ", a [ class "original", href saved.url, Attr.target "_blank", Attr.rel "noopener noreferrer" ] [ text "Original" ] ]
 
 
 row : Model -> Maybe Saved -> Saved -> Html Msg
@@ -588,9 +685,9 @@ row model large saved =
                     Ui.when (started saved && Maybe.map .id large /= Just saved.id)
                         (Ui.link address
                             (Opened saved.id Nothing)
-                            (class "page-place"
-                                :: attribute "aria-label" ("Read on from: " ++ around.sentence)
-                                :: (if around.cut then
+                            (classList [ ( "page-place", True ), ( "is-code", around.code ) ]
+                                :: attribute "aria-label" ("Read on from: " ++ brief around.sentence)
+                                :: (if around.cut || around.code then
                                         []
 
                                     else
@@ -616,9 +713,10 @@ row model large saved =
     in
     li [ classList [ ( "page", True ), ( "is-read", saved.read ), ( "is-fresh", model.fresh == Just saved.id ), ( "is-open", open ) ] ]
         [ h2 [ class "page-title", Ui.longTitle saved.title ] [ Ui.link address (Opened saved.id Nothing) [] [ text saved.title ] ]
+        , far saved
         , place
         , p [ class "page-facts" ]
-            (facts saved
+            (facts (span [] [ text (siteName saved) ]) saved
                 ++ (if List.isEmpty saved.tags then
                         []
 
@@ -647,7 +745,7 @@ results model found =
         head what =
             header [ class "results-head" ]
                 [ h1 [ class "results-what", attribute "role" "status" ] [ text what ]
-                , Ui.press "btn btn-quiet" SearchCleared [] [ text "Clear search" ]
+                , Ui.press "link" SearchCleared [] [ text "Clear search" ]
                 ]
 
         above =
@@ -709,8 +807,8 @@ result model found =
                 [ Ui.link
                     ("/?p=" ++ String.fromInt saved.id ++ "&b=" ++ String.fromInt one.block ++ "&s=" ++ String.fromInt one.sentence)
                     (Opened saved.id (Just (Jump one.block one.sentence one.sentence Nothing)))
-                    (class "hit"
-                        :: (if one.cut then
+                    (classList [ ( "hit", True ), ( "is-code", one.code ) ]
+                        :: (if one.cut || one.code then
                                 []
 
                             else
@@ -726,7 +824,8 @@ result model found =
                 li [ class "result" ]
                     [ h2 [ class "page-title", Ui.longTitle saved.title ]
                         [ Ui.link ("/?p=" ++ String.fromInt saved.id) (Opened saved.id Nothing) [] (parts found.title) ]
-                    , p [ class "page-facts" ] (facts saved ++ original saved)
+                    , far saved
+                    , p [ class "page-facts" ] (facts (Ui.siteLink saved) saved)
                     , Ui.when (not (List.isEmpty found.sentences)) (ul [ class "hits" ] (List.map (hit saved) found.sentences))
                     , Ui.when (found.more > 0)
                         (p [ class "hits-more" ]
@@ -759,22 +858,34 @@ highlights lost model =
                         ( String.fromInt saved.id
                         , section [ class "group" ]
                             [ header [ class "group-head" ]
-                                [ h2 [ class "page-title", Ui.longTitle saved.title ] [ text saved.title ]
+                                [ h2 [ class "page-title", Ui.longTitle saved.title ]
+                                    [ Ui.link ("/?p=" ++ String.fromInt saved.id) (Opened saved.id Nothing) [] [ text saved.title ] ]
                                 , p [ class "page-facts" ]
-                                    ([ span [] [ text (siteName saved) ], text " ", span [] [ text (dated saved) ] ] ++ original saved)
+                                    [ Ui.siteLink saved, text " ", span [ class "page-date" ] [ text (dated saved) ] ]
                                 ]
                             , ul [ class "quotes" ] (List.map (quote saved) marks)
                             ]
                         )
 
         quote saved h =
-            li [ class "quote" ]
-                [ Ui.link
-                    ("/?p=" ++ String.fromInt saved.id ++ "&b=" ++ String.fromInt h.block ++ "&s=" ++ String.fromInt h.first ++ "&h=" ++ String.fromInt h.id)
-                    (Opened saved.id (Just (Jump h.block h.first h.last (Just h.id))))
-                    [ class "quote-text", attribute "data-travel" "self" ]
-                    [ mark [ class "hl" ] [ text h.quote ] ]
-                , Ui.when (h.note /= "") (p [ class "remark" ] [ text h.note ])
+            let
+                key =
+                    "h" ++ String.fromInt h.id
+
+                jumpLink attributes =
+                    Ui.link
+                        ("/?p=" ++ String.fromInt saved.id ++ "&b=" ++ String.fromInt h.block ++ "&s=" ++ String.fromInt h.first ++ "&h=" ++ String.fromInt h.id)
+                        (Opened saved.id (Just (Jump h.block h.first h.last (Just h.id))))
+                        attributes
+            in
+            li [ class "quote", attribute "data-key" key ]
+                [ jumpLink [ class "quote-text", attribute "data-travel" "self" ] [ mark [ class "hl" ] [ text h.quote ] ]
+                , div [ class "quote-foot" ]
+                    [ jumpLink [ class "quote-at", attribute "data-travel" ("[data-key='" ++ key ++ "'] .quote-text") ]
+                        [ text ("At " ++ String.fromInt (percent h.at) ++ "%") ]
+                    , text " "
+                    , Ui.when (h.note /= "") (p [ class "remark" ] [ text h.note ])
+                    ]
                 ]
 
         groups =

@@ -5,9 +5,9 @@ defmodule App.Highlight do
   use Ecto.Schema
   import Ecto.Query
 
-  alias App.{Changes, Repo, Saved}
+  alias App.{Changes, Repo, Saved, Sentences}
 
-  @derive {Jason.Encoder, only: ~w(id saved_id block first last quote note)a}
+  @derive {Jason.Encoder, only: ~w(id saved_id block first last quote note at)a}
   schema "highlights" do
     field :owner_id, :integer
     field :saved_id, :integer
@@ -16,12 +16,26 @@ defmodule App.Highlight do
     field :last, :integer
     field :quote, :string
     field :note, :string
+    # How far in the text it starts, in thousandths.
+    field :at, :integer, virtual: true
   end
 
   def of(owner_id), do: from(h in App.Highlight, where: h.owner_id == ^owner_id)
 
-  def list(owner_id),
-    do: Repo.all(from h in of(owner_id), order_by: [h.saved_id, h.block, h.first])
+  def list(owner_id) do
+    highlights = Repo.all(from h in of(owner_id), order_by: [h.saved_id, h.block, h.first])
+    ids = Enum.map(highlights, & &1.saved_id)
+
+    blocks =
+      from(s in Saved.of(owner_id), where: s.id in ^ids, select: {s.id, s.blocks})
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(highlights, &placed(&1, Map.get(blocks, &1.saved_id, [])))
+  end
+
+  defp placed(highlight, blocks),
+    do: %{highlight | at: Sentences.progress(blocks, highlight.block, highlight.first)}
 
   @doc "Marks a passage, or changes the remark of one that is marked already."
   @max_note 5000
@@ -62,7 +76,7 @@ defmodule App.Highlight do
         |> Ecto.Changeset.change(quote: quote, note: note)
         |> Repo.insert_or_update!()
 
-      Changes.tell(owner_id, "highlight:saved", highlight)
+      Changes.tell(owner_id, "highlight:saved", placed(highlight, saved.blocks))
       {:ok, %{id: highlight.id}}
     else
       _ ->

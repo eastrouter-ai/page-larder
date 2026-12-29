@@ -95,28 +95,29 @@ changed { name, payload } model =
                     Decode.decodeValue (Decode.field "id" Decode.int) payload |> Result.toMaybe
 
                 again =
-                    Decode.decodeValue (Decode.field "again" Decode.bool) payload == Ok True
+                    againFrom payload
             in
             { model
                 | saving = Nothing
                 , address = ""
                 , saveProblem = ""
-                , over = False
-                , fresh = id
-                , again =
-                    if again then
+                , told = False
+                , fresh =
+                    if again == Nothing then
                         id
 
                     else
                         Nothing
+                , again = again
             }
+                |> speak (again /= Nothing)
 
         "page:save:error" ->
             let
                 helps =
                     Decode.decodeValue (Decode.field "paste" Decode.bool) payload == Ok True
             in
-            { model | saving = Nothing, saveProblem = problem, pasteHelps = helps, pasting = model.pasting || helps }
+            speak True { model | saving = Nothing, saveProblem = problem, told = False, pasteHelps = helps, pasting = model.pasting || helps }
 
         "page:paste:ok" ->
             let
@@ -124,7 +125,7 @@ changed { name, payload } model =
                     Decode.decodeValue (Decode.field "id" Decode.int) payload |> Result.toMaybe
 
                 again =
-                    Decode.decodeValue (Decode.field "again" Decode.bool) payload == Ok True
+                    againFrom payload
             in
             if sent "text" Decode.string == Ok model.body then
                 { model
@@ -135,23 +136,26 @@ changed { name, payload } model =
                     , saveProblem = ""
                     , shelf = All
                     , tag = ""
-                    , fresh = id
-                    , again =
-                        if again then
+                    , fresh =
+                        if again == Nothing then
                             id
 
                         else
                             Nothing
+                    , again = again
+                    , told = False
                 }
 
             else
                 model
 
+        -- The form opens again with the reason, also if it was closed before the answer came.
         "page:paste:error" ->
-            { model | pasteProblem = problem }
+            speak True { model | pasteProblem = problem, pasting = True, told = False }
 
         "search:error" ->
-            { model | results = Nothing, searchProblem = problem }
+            -- The reason stands below the search field, which may not be open: after loading a search's address.
+            { model | results = Nothing, searchProblem = problem, tool = SearchTool }
 
         "page:tags:ok" ->
             case sent "id" Decode.int of
@@ -198,15 +202,57 @@ dropResult id found =
     { found | results = kept, total = found.total - (List.length found.results - List.length kept) }
 
 
+{-| The page that was there already, and whether it was in the archive.
+-}
+againFrom : Value -> Maybe ( Int, Bool )
+againFrom payload =
+    Decode.decodeValue
+        (Decode.map3 (\a b c -> ( a, b, c ))
+            (Decode.field "again" Decode.bool)
+            (Decode.field "id" Decode.int)
+            (Decode.oneOf [ Decode.field "archived" Decode.bool, Decode.succeed False ])
+        )
+        payload
+        |> Result.toMaybe
+        |> Maybe.andThen
+            (\( again, id, archived ) ->
+                if again then
+                    Just ( id, archived )
+
+                else
+                    Nothing
+            )
+
+
+{-| "Save a page" opens by itself when there is something to say, unless something else is open.
+-}
+speak : Bool -> Model -> Model
+speak something model =
+    -- The empty library has the field open anyway, and it is closed again once the first page is there.
+    if something && not (List.isEmpty model.pages) && model.tool == NoTool && model.results == Nothing then
+        { model | tool = SaveTool }
+
+    else
+        model
+
+
 {-| A tag that no page has any more can't stay chosen: there would be no button to leave it.
 -}
 dropGoneTag : Model -> Model
 dropGoneTag model =
+    let
+        next =
+            if model.tool == TagsTool && List.all (.tags >> List.isEmpty) model.pages then
+                { model | tool = NoTool }
+
+            else
+                model
+    in
     if List.any (\saved -> List.member model.tag saved.tags) model.pages then
-        model
+        next
 
     else
-        { model | tag = "" }
+        { next | tag = "" }
 
 
 closeGone : Model -> Model

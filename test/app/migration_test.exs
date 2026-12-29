@@ -47,7 +47,25 @@ defmodule App.MigrationTest do
       )
     end
 
+    migrate.(to: 20_261_229_000_000)
+
+    # What the version before stored of a place, with the sentences around it.
+    old = Jason.encode!(%{sentence: "Two.", cut: false, before: "One.", after: [], next: []})
+
+    Repo.query!(
+      """
+      INSERT INTO saved (id, owner_id, url, title, site, published, blocks, words, progress, read, favourite,
+        archived, tags, inserted_at, updated_at, place_block, place_sentence, around)
+      VALUES (3, 8, '', 'Newer', 'Pasted text', '', ?1, 2, 500, 0, 0, 0, '[]',
+        '2026-06-01T00:00:00', '2026-06-01T00:00:00', 0, 1, ?2)
+      """,
+      [blocks, old]
+    )
+
     migrate.(all: true)
+
+    assert [%{progress: 500, place_sentence: 1, around: around}] = Saved.list(8)
+    assert around == %{"sentence" => "Two.", "cut" => false, "code" => false}
 
     assert [unread, begun] = Saved.list(7)
     assert %{progress: 0, favourite: true, tags: ["soup"], saved_on: "2026-01-01"} = unread

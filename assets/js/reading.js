@@ -113,10 +113,11 @@ addEventListener("resize", () => {
   look(true)
 })
 
+// Out of sight, or something else is open in its place.
 let over = false
 const addressGone = () => {
   const field = find("#address")
-  const now = !!field && field.getBoundingClientRect().bottom < 0
+  const now = field ? field.getBoundingClientRect().bottom < 0 : !!find(".library:not(.highlights, .is-empty)")
   if (now !== over) toElm("dom:over", { over: (over = now) })
 }
 
@@ -136,8 +137,16 @@ addEventListener("scroll", () => {
 }, { passive: true })
 
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape") toElm("dom:escape", {})
+  if (event.key !== "Escape") return
+  // Some browsers empty a search field with this key. Closing it keeps what was typed.
+  if (event.target.type === "search" && find(".library .sort")) event.preventDefault()
+  toElm("dom:escape", { paste: !!event.target.closest?.(".paste") })
 })
+
+// A press beside the settings of the text closes them.
+addEventListener("click", (event) => {
+  if (find(".look.is-open") && !event.target.closest(".look, .look-open")) toElm("dom:lookaway", {})
+}, true)
 
 const added = (nodes, selector) => {
   for (const node of nodes) {
@@ -187,14 +196,18 @@ const commands = {
       const element = find(selector)
       if (!element) return
       element.focus({ preventScroll: true })
-      if (selector === "#address") element.scrollIntoView({ block: "center", behavior: "instant" })
-      else if (selector === "#keep" || selector.startsWith("#s-")) element.scrollIntoView({ block: "nearest", behavior: "instant" })
+      if (selector === "#keep" || selector.startsWith("#s-")) element.scrollIntoView({ block: "nearest", behavior: "instant" })
+    }),
+  reveal: ({ selector }) =>
+    drawn(() => {
+      find(selector)?.focus({ preventScroll: true })
+      find(selector)?.scrollIntoView({ block: "center", behavior: "instant" })
     }),
   clear: ({ s }) => drawn(() => clearPanel(find(`#s-${s}`), ease())),
   // Whether the address field is out of sight, told anew: a refused save may find it there.
   gone: () =>
     drawn(() => {
-      over = false
+      over = null
       addressGone()
     }),
   // The form for pasting has to be seen down to its button.

@@ -23,6 +23,15 @@ type Shelf
     | Archive
 
 
+{-| What is open below the shelves.
+-}
+type Tool
+    = NoTool
+    | SaveTool
+    | SearchTool
+    | TagsTool
+
+
 {-| Chosen sentences of one block: `first` to `last`, as numbers in the block. `anchor` was pressed first. `existing` is
 the highlight that is being changed.
 -}
@@ -83,9 +92,13 @@ type alias Model =
     , saving : Maybe String
     , saveProblem : String
     , pasteHelps : Bool
-    , again : Maybe Int
+    -- The page whose address was saved again, and whether it was in the archive.
+    , again : Maybe ( Int, Bool )
     , fresh : Maybe Int
+    -- The address field is out of sight, and the line that says so was closed.
     , over : Bool
+    , told : Bool
+    , tool : Tool
     , pasting : Bool
     , title : String
     , body : String
@@ -94,6 +107,12 @@ type alias Model =
     , results : Maybe Found
     , searchProblem : String
     , open : Maybe Open
+
+    -- The text that stays in sight until the next one is here.
+    , before : Maybe Open
+
+    -- Texts that were left through the sentence at their end, until the library is seen again.
+    , passed : List Int
     , notice : String
     , look : Bool
     , tagDrafts : Dict Int String
@@ -111,6 +130,10 @@ type Msg
     | AddressTyped String
     | AddressSubmitted
     | GoToAddress
+    | AddressNamed
+    | OverClosed
+    | ToolPressed Tool
+    | NextPressed Int
     | PasteOpened
     | PasteClosed
     | TitleTyped String

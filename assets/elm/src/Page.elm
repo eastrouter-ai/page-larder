@@ -48,6 +48,10 @@ empty =
     , again = Nothing
     , fresh = Nothing
     , over = False
+    , told = False
+    , tool = NoTool
+    , before = Nothing
+    , passed = []
     , pasting = False
     , title = ""
     , body = ""
@@ -119,7 +123,7 @@ update msg model =
                 stay model
 
             else if String.trim model.address == "" then
-                ( { model | again = Nothing }, Channel.push "page:save" (Encode.object [ ( "address", Encode.string "" ) ]) )
+                ( { model | again = Nothing, told = False }, Channel.push "page:save" (Encode.object [ ( "address", Encode.string "" ) ]) )
 
             else
                 ( { model
@@ -128,6 +132,7 @@ update msg model =
                     , again = Nothing
                     , fresh = Nothing
                     , over = False
+                    , told = False
                     , shelf = All
                     , tag = ""
                     , kept = []
@@ -136,13 +141,76 @@ update msg model =
                 )
 
         GoToAddress ->
+            -- Words that were typed and not searched for are kept.
+            ( { model
+                | query =
+                    if model.results == Nothing then
+                        model.query
+
+                    else
+                        ""
+                , results = Nothing
+                , tool = SaveTool
+                , over = False
+              }
+            , Cmd.batch
+                [ if model.results /= Nothing then
+                    tabStep Library ""
+
+                  else
+                    Cmd.none
+                , dom "reveal" [ ( "selector", Encode.string "#address" ) ]
+                ]
+            )
+
+        AddressNamed ->
             ( model, focus "#address" )
+
+        -- The reason stays below the field, only the line goes.
+        OverClosed ->
+            ( { model | told = True }
+            , focus
+                (if model.results /= Nothing || model.tool == SaveTool || model.tool == SearchTool then
+                    ".tools input"
+
+                 else
+                    ".door-save"
+                )
+            )
+
+        ToolPressed tool ->
+            pressTool tool model
+
+        NextPressed id ->
+            let
+                from =
+                    Maybe.map .id model.open
+
+                ( next, cmd ) =
+                    openPage id Nothing { model | passed = List.filterMap identity [ from ] ++ model.passed }
+            in
+            -- It takes the step of the finished text, so that "Back" still leads to the library.
+            ( next
+            , Cmd.batch
+                [ dom "replace" [ ( "url", Encode.string ("/?p=" ++ String.fromInt id) ), ( "route", Encode.object (readerRoute model.tab id) ) ]
+                , cmd
+                ]
+            )
 
         PasteOpened ->
             ( { model | pasting = True }, Cmd.batch [ focus "#paste-title", dom "paste" [] ] )
 
         PasteClosed ->
-            ( { model | pasting = False, pasteProblem = "", saveProblem = "", over = False }, focus ".save-head .link" )
+            ( { model | pasting = False, pasteProblem = "", saveProblem = "", over = False }
+            -- "or paste a text" is hidden while an address stands in the field of a library with pages.
+            , focus
+                (if model.address /= "" && model.saving == Nothing && not (List.isEmpty model.pages) then
+                    "#address"
+
+                 else
+                    ".save > .link"
+                )
+            )
 
         TitleTyped title ->
             stay
@@ -189,11 +257,11 @@ update msg model =
                 stay { model | results = Nothing }
 
             else
-                ( { model | searchProblem = "", fresh = Nothing }, search model.query )
+                ( { model | searchProblem = "", fresh = Nothing, tool = SearchTool }, search model.query )
 
         SearchCleared ->
-            ( { model | query = "", results = Nothing, big = Nothing } |> settle
-            , Cmd.batch [ tabStep Library "", focus "#find" ]
+            ( { model | query = "", results = Nothing, big = Nothing, tool = NoTool } |> settle
+            , Cmd.batch [ tabStep Library "", focus ".door-search" ]
             )
 
         Opened id jump ->
@@ -204,7 +272,7 @@ update msg model =
             ( next, Cmd.batch [ pageStep model.tab id jump, cmd ] )
 
         Slow id ->
-            inOpen id (\open -> { open | slow = True }) model
+            inOpen id (\open -> { open | slow = True }) { model | before = Nothing }
 
         Arrived id ->
             inOpen id (\open -> { open | arriving = False }) model
@@ -584,6 +652,9 @@ saveSelection model =
                             , ( "last", Encode.int chosen.last )
                             , ( "quote", Encode.string quote )
                             , ( "note", Encode.string note )
+
+                            -- For the answer: the field the remark was typed in.
+                            , ( "draft", Encode.string (draftKey open.id chosen) )
                             ]
                         )
 
@@ -592,6 +663,189 @@ saveSelection model =
 
         Nothing ->
             Cmd.none
+
+
+type alias Sent =
+    { savedId : Int, block : Int, first : Int, last : Int, note : String, draft : String }
+
+
+sentDecoder : Decode.Decoder Sent
+sentDecoder =
+    Decode.map6 Sent
+        (Decode.field "saved_id" Decode.int)
+        (Decode.field "block" Decode.int)
+        (Decode.field "first" Decode.int)
+        (Decode.field "last" Decode.int)
+        (Decode.field "note" Decode.string)
+        (Decode.field "draft" Decode.string)
+
+
+{-| A highlight was saved. What was typed while the answer was on its way is not lost: it stays as the draft of that
+highlight, and the panel stays open with it. Another sentence that was chosen meanwhile is left alone.
+-}
+remarkSaved : Int -> Sent -> Model -> ( Model, Cmd Msg )
+remarkSaved id sent model =
+    let
+        here =
+            case model.open of
+                Just open ->
+                    if open.id == sent.savedId then
+                        open.pick.chosen
+                            |> Maybe.andThen
+                                (\chosen ->
+                                    if chosen.block == sent.block && chosen.first <= sent.last && sent.first <= chosen.last then
+                                        Just (draftKey open.id chosen)
+
+                                    else
+                                        Nothing
+                                )
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        keys =
+            sent.draft :: List.filterMap identity [ here ]
+
+        typed =
+            keys
+                |> List.filterMap (\key -> Dict.get key model.remarkDrafts)
+                |> List.filter (\text_ -> String.trim text_ /= String.trim sent.note)
+                |> List.head
+
+        without =
+            List.foldl Dict.remove model.remarkDrafts keys
+
+        drafts =
+            case typed of
+                Just text_ ->
+                    Dict.insert (String.fromInt id) text_ without
+
+                Nothing ->
+                    without
+
+        -- A new highlight gets its blue by the brush.
+        brush open =
+            let
+                pick =
+                    open.pick
+            in
+            { open
+                | pick =
+                    { pick
+                        | brushed =
+                            if String.contains "-" sent.draft && open.id == sent.savedId then
+                                id
+
+                            else
+                                0
+                    }
+            }
+
+        next =
+            { model | remarkDrafts = drafts, open = Maybe.map brush model.open }
+    in
+    case ( here, typed ) of
+        ( Just _, Nothing ) ->
+            unpick next
+
+        ( Just _, Just _ ) ->
+            stay (changeChosen (\_ -> Selection sent.block sent.first sent.last sent.first (Just id) False) next)
+
+        ( Nothing, _ ) ->
+            stay next
+
+
+{-| A second press on the button of what is open, or another one of them.
+-}
+pressTool : Tool -> Model -> ( Model, Cmd Msg )
+pressTool tool model =
+    let
+        other =
+            model.tool /= tool
+
+        shut =
+            { model
+                | tool = NoTool
+                , searchProblem = ""
+
+                -- What was said in a line below the search or the tags is said below the address field next.
+                , again =
+                    if model.tool == SaveTool then
+                        Nothing
+
+                    else
+                        model.again
+            }
+
+        -- Closing "Save a page" takes the reason of a refusal with it. Going on to another one does not.
+        left =
+            if model.tool == SaveTool && not other then
+                { shut | pasting = False, pasteProblem = "", saveProblem = "" }
+
+            else if model.tool == SaveTool && (model.saveProblem /= "" || model.pasteProblem /= "") then
+                { shut | told = True }
+
+            else
+                shut
+    in
+    if other then
+        ( { left
+            | tool = tool
+            , over =
+                if tool == SaveTool then
+                    False
+
+                else
+                    left.over
+          }
+        , Cmd.batch
+            [ case tool of
+                SaveTool ->
+                    focus "#address"
+
+                SearchTool ->
+                    focus "#find"
+
+                _ ->
+                    Cmd.none
+            , dom "gone" []
+            ]
+        )
+
+    else
+        ( left, dom "gone" [] )
+
+
+{-| Esc closes what is open below the shelves; inside the form for pasting only that form.
+-}
+escapeLibrary : Bool -> Model -> ( Model, Cmd Msg )
+escapeLibrary inPaste model =
+    if model.tab /= Library || model.results /= Nothing || model.tool == NoTool then
+        stay model
+
+    else if inPaste then
+        update PasteClosed model
+
+    else
+        let
+            ( next, cmd ) =
+                pressTool model.tool model
+
+            door =
+                case model.tool of
+                    SaveTool ->
+                        ".door-save"
+
+                    SearchTool ->
+                        ".door-search"
+
+                    _ ->
+                        ".door-tags"
+        in
+        ( next, Cmd.batch [ cmd, focus door ] )
 
 
 setPrefs : Prefs -> Model -> ( Model, Cmd Msg )
@@ -713,11 +967,18 @@ receive ({ name, payload } as event) model =
             get (Decode.field "over" Decode.bool) (\over -> stay { model | over = over })
 
         "dom:escape" ->
-            escape model
+            if model.open == Nothing then
+                escapeLibrary (Decode.decodeValue (Decode.field "paste" Decode.bool) payload == Ok True) model
+
+            else
+                escape model
+
+        "dom:lookaway" ->
+            stay { model | look = False }
 
         "page:open:ok" ->
             get (Decode.map2 Tuple.pair (Decode.field "id" Decode.int) (Decode.field "blocks" Article.decoder))
-                (\( id, blocks ) -> textCame id (Reader.text blocks) model)
+                (\( id, blocks ) -> textCame id (Reader.text blocks) { model | before = Nothing })
 
         "page:open:error" ->
             stay { model | open = Nothing, notice = problem }
@@ -736,7 +997,7 @@ receive ({ name, payload } as event) model =
                     else
                     get (foundDecoder query)
                         (\found ->
-                            ( { model | results = Just found, searchProblem = "" }
+                            ( { model | results = Just found, searchProblem = "", tool = SearchTool }
                             , if Maybe.map .query model.results == Just query then
                                 Cmd.none
 
@@ -749,26 +1010,8 @@ receive ({ name, payload } as event) model =
                     stay model
 
         "highlight:save:ok" ->
-            case ( model.open, Maybe.andThen (.pick >> .chosen) model.open, Decode.decodeValue (Decode.field "id" Decode.int) payload ) of
-                ( Just open, Just chosen, Ok id ) ->
-                    let
-                        ( next, cmd ) =
-                            unpick { model | remarkDrafts = Dict.remove (draftKey open.id chosen) model.remarkDrafts }
-
-                        brush pick =
-                            { pick
-                                | brushed =
-                                    if chosen.existing == Nothing then
-                                        id
-
-                                    else
-                                        0
-                            }
-                    in
-                    ( { next | open = Maybe.map (\o -> { o | pick = brush o.pick }) next.open }, cmd )
-
-                _ ->
-                    stay model
+            get (Decode.map2 Tuple.pair (Decode.field "id" Decode.int) (Decode.field "connection:sent" sentDecoder))
+                (\( id, sent_ ) -> remarkSaved id sent_ model)
 
         _ ->
             let
@@ -778,7 +1021,7 @@ receive ({ name, payload } as event) model =
             ( next
             , Cmd.batch
                 [ -- The line that leads back to the address belongs there also without a scroll.
-                  if name == "page:save:error" then
+                  if List.member name [ "page:save:error", "page:save:ok", "page:paste:error" ] then
                     dom "gone" []
 
                   else
@@ -807,8 +1050,21 @@ view lost model =
                     []
                 )
 
+        -- Until the next text is here, the one before stays.
+        current =
+            case ( model.open, model.before ) of
+                ( Just open, Just old ) ->
+                    if open.text == Nothing && not open.slow then
+                        Just old
+
+                    else
+                        Just open
+
+                _ ->
+                    model.open
+
         reader =
-            model.open
+            current
                 |> Maybe.andThen
                     (\open ->
                         if open.text == Nothing && not open.slow then

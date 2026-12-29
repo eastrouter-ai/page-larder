@@ -30,7 +30,12 @@ defmodule App.Search do
           found
           |> Enum.take(50)
           |> Enum.map(fn saved ->
-            {shown, rest} = saved |> matches(pattern) |> Enum.split(@shown)
+            # The sentences with every word come first; among equals the order of the text stays.
+            {shown, rest} =
+              saved
+              |> matches(pattern)
+              |> Enum.sort_by(fn {_, _, sentence, _} -> not contains_all?(sentence, words) end)
+              |> Enum.split(@shown)
 
             %{
               id: saved.id,
@@ -60,22 +65,25 @@ defmodule App.Search do
     |> String.replace("\"", "[\"“”]")
   end
 
-  defp has_all?(saved, words) do
-    text = fold(saved.title <> "\n" <> App.Readable.plain(saved.blocks))
+  defp has_all?(saved, words),
+    do: contains_all?(saved.title <> "\n" <> App.Readable.plain(saved.blocks), words)
+
+  defp contains_all?(text, words) do
+    text = fold(text)
     Enum.all?(words, &String.contains?(text, &1))
   end
 
-  # `{block, number, sentence}`, with the numbers of the page itself.
+  # `{block, number, sentence, code?}`, with the numbers of the page itself.
   defp matches(saved, pattern) do
     for {block, index} <- Enum.with_index(saved.blocks),
         {sentence, number} <- Enum.with_index(Sentences.of(block)),
         Regex.match?(pattern, sentence),
-        do: {index, number, String.trim(sentence)}
+        do: {index, number, String.trim(sentence), block["kind"] == "code"}
   end
 
-  defp hit({block, number, sentence}, pattern) do
+  defp hit({block, number, sentence, code}, pattern) do
     {shown, cut} = shorten(sentence, pattern)
-    %{block: block, sentence: number, cut: cut, parts: parts(shown, pattern)}
+    %{block: block, sentence: number, cut: cut, code: code, parts: parts(shown, pattern)}
   end
 
   # A very long sentence is cut to what is around the first word found.

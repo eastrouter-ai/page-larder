@@ -1,7 +1,9 @@
 module PageTest exposing (suite)
 
+import Dict
 import Expect
 import Html.Attributes as Attr
+import Json.Decode as Decode
 import Json.Encode as Encode exposing (Value)
 import Page exposing (Model, Msg)
 import Reader
@@ -110,6 +112,7 @@ tests =
         \_ ->
             start joined
                 |> receive "page:saved" (tagged [ "soup" ] 0)
+                |> click "Tags"
                 |> click "soup"
                 |> receive "page:saved" (tagged [] 0)
                 |> has [ text "Fern care" ]
@@ -149,22 +152,22 @@ tests =
             start joined
                 |> receive "page:saved" (saved 1 "Fern care")
                 |> receive "page:save:ok" (Encode.object [ ( "id", Encode.int 1 ), ( "again", Encode.bool True ) ])
-                |> has [ text "You have this page already. " ]
+                |> has [ text "You have this page already." ]
     , test "an address that could not be fetched offers pasting when that helps" <|
         \_ ->
             start joined
                 |> receive "page:save:error"
                     (Encode.object [ ( "message", Encode.string "The site did not answer." ), ( "paste", Encode.bool True ) ])
                 |> has [ text "Save text" ]
-    , test "a shelf is named without its number" <|
+    , test "only the unread shelf has a number, and it is named without it" <|
         \_ ->
             start joined
                 |> receive "page:saved" (saved 1 "Fern care")
                 |> page
-                |> Query.find [ tag "button", containing [ text "Favourites" ] ]
                 |> Expect.all
-                    [ Query.has [ attribute (Attr.attribute "aria-description" "0 pages") ]
-                    , Query.find [ tag "span" ] >> Query.has [ attribute (Attr.attribute "aria-hidden" "true") ]
+                    [ Query.find [ tag "button", containing [ text "Unread" ] ]
+                        >> Query.has [ attribute (Attr.attribute "aria-description" "1 page") ]
+                    , Query.findAll [ class "count" ] >> Query.count (Expect.equal 1)
                     ]
     , test "scrolling after a jump leaves the reader's place where it was" <|
         \_ ->
@@ -219,7 +222,7 @@ tests =
             start joined
                 |> receive "page:saved" (tagged [] 0)
                 |> send (Page.opened 1 (Just { block = 0, first = 0, last = 0, highlight = Nothing }))
-                |> receive "page:open:ok" (Encode.object [ ( "id", Encode.int 1 ), ( "blocks", Encode.list identity [ code "one two\nthree four" ] ) ])
+                |> receive "page:open:ok" (Encode.object [ ( "id", Encode.int 1 ), ( "blocks", Encode.list identity [ lines "one two\nthree four" ] ) ])
                 |> page
                 |> Query.findAll [ class "w" ]
                 |> Expect.all
@@ -246,6 +249,7 @@ tests =
         \_ ->
             start joined
                 |> receive "page:saved" (tagged [ "soup" ] 0)
+                |> click "Tags"
                 |> click "soup"
                 |> receive "page:saved" (archived [ "soup" ])
                 |> click "Unread"
@@ -269,11 +273,207 @@ tests =
                 |> fill "address" "example.com/b"
                 |> page
                 |> Query.hasNot [ text "The site did not answer." ]
+    , test "one thing opens below the row, and a second press closes it" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> Expect.all
+                    [ page >> Query.hasNot [ id "address" ]
+                    , click "Save a page" >> has [ id "address" ]
+                    , click "Save a page" >> click "Search" >> page >> Query.hasNot [ id "address" ]
+                    , click "Save a page" >> click "Save a page" >> page >> Query.hasNot [ id "address" ]
+                    ]
+    , test "a refused address opens its field, unless the search is open" <|
+        \_ ->
+            let
+                refused =
+                    receive "page:save:error"
+                        (Encode.object [ ( "message", Encode.string "No site. Check it." ), ( "paste", Encode.bool False ) ])
+
+                over =
+                    receive "dom:over" (Encode.object [ ( "over", Encode.bool True ) ])
+
+                library =
+                    start joined |> receive "page:saved" (saved 1 "Fern care")
+            in
+            Expect.all
+                [ refused >> has [ id "address" ]
+                , click "Search" >> refused >> over >> has [ text "Go to the address" ]
+                , click "Search" >> refused >> over >> click "Close" >> page >> Query.hasNot [ text "Go to the address" ]
+                ]
+                library
+    , test "a remark typed while the highlight is being saved is not lost" <|
+        \_ ->
+            opened Nothing
+                |> send (State.MarkingToggled False)
+                |> send (State.Picked 2)
+                |> fill "remark" "Seen. And more."
+                |> receive "highlight:saved" (highlight 1)
+                |> receive "highlight:save:ok" (savedReply "Seen.")
+                |> Expect.all
+                    [ fieldHas "remark" "Seen. And more."
+                    , has [ text "Save remark" ]
+                    ]
+    , test "a saved highlight closes the panel" <|
+        \_ ->
+            opened Nothing
+                |> send (State.MarkingToggled False)
+                |> send (State.Picked 2)
+                |> fill "remark" "Seen."
+                |> receive "highlight:saved" (highlight 1)
+                |> receive "highlight:save:ok" (savedReply "Seen.")
+                |> page
+                |> Query.hasNot [ id "remark" ]
+    , test "another sentence chosen meanwhile is left alone" <|
+        \_ ->
+            opened Nothing
+                |> send (State.MarkingToggled False)
+                |> send (State.Picked 5)
+                |> fill "remark" "For five."
+                |> receive "highlight:save:ok" (savedReply "Seen.")
+                |> fieldHas "remark" "For five."
+    , test "after the end waits the sentence of another text, once" <|
+        \_ ->
+            opened Nothing
+                |> receive "page:saved" (record 2 "Moss" [] 0)
+                |> Expect.all
+                    [ has [ class "next-title", text "Moss" ]
+                    , send (State.NextPressed 2)
+                        >> receive "page:open:ok" (Encode.object [ ( "id", Encode.int 2 ), ( "blocks", Encode.list paragraph [ 0 ] ) ])
+                        >> page
+                        >> Query.hasNot [ class "next" ]
+                    ]
+    , test "after the first page the field is closed" <|
+        \_ ->
+            start joined
+                |> fill "address" "example.com/a"
+                |> submit
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> page
+                |> Query.hasNot [ id "address" ]
+    , test "tags that are as saved have no button to save them" <|
+        \_ ->
+            opened Nothing
+                |> Expect.all
+                    [ fill "tags" "soup" >> has [ text "Save tags" ]
+                    , fill "tags" "soup" >> fill "tags" "" >> page >> Query.hasNot [ text "Save tags" ]
+                    ]
+    , test "emptied tags can be saved with the button" <|
+        \_ ->
+            opened Nothing
+                |> receive "page:saved" (tagged [ "soup" ] 0)
+                |> fill "tags" ""
+                |> has [ text "Save tags" ]
+    , test "the search field stays where it is when results come and go" <|
+        \_ ->
+            let
+                searching =
+                    start joined |> receive "page:saved" (saved 1 "Fern care") |> click "Search"
+
+                third =
+                    page >> Query.find [ tag "main" ] >> Query.children [] >> Query.index 2 >> Query.has [ class "tools" ]
+            in
+            Expect.all
+                [ third
+                , fill "find" "fern" >> receive "search:ok" (found "fern") >> third
+                ]
+                searching
+    , test "a page that was archived again is not said to be out of the archive" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> receive "page:save:ok"
+                    (Encode.object [ ( "id", Encode.int 1 ), ( "again", Encode.bool True ), ( "archived", Encode.bool True ) ])
+                |> Expect.all
+                    [ has [ text "It is out of the archive again." ]
+                    , receive "page:saved" (archived [])
+                        >> page
+                        >> Query.hasNot [ text "It is out of the archive again." ]
+                    ]
+    , test "the line about a page that is there already follows to the address field" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> click "Search"
+                |> receive "page:save:ok" (Encode.object [ ( "id", Encode.int 1 ), ( "again", Encode.bool True ) ])
+                |> click "Save a page"
+                |> has [ class "told" ]
+    , test "a search that failed says so, also when its field was not open" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> receive "search:error" (Encode.object [ ( "message", Encode.string "No answer. Try again." ) ])
+                |> has [ id "refused-search" ]
+    , test "a refused pasted text is seen although the field was closed meanwhile" <|
+        \_ ->
+            let
+                refused =
+                    receive "page:paste:error" (Encode.object [ ( "message", Encode.string "The text is missing. Paste it." ) ])
+
+                library =
+                    start joined |> receive "page:saved" (saved 1 "Fern care")
+            in
+            Expect.all
+                [ refused >> has [ id "refused-paste" ]
+                , click "Search"
+                    >> refused
+                    >> receive "dom:over" (Encode.object [ ( "over", Encode.bool True ) ])
+                    >> has [ text "Go to the address" ]
+                ]
+                library
+    , test "going to the address keeps words that were not searched for" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (saved 1 "Fern care")
+                |> click "Search"
+                |> fill "find" "moss"
+                |> send State.GoToAddress
+                |> click "Search"
+                |> fieldHas "find" "moss"
+    , test "the large page that is marked as read shows its minutes alone" <|
+        \_ ->
+            start joined
+                |> receive "page:saved" (tagged [] 400)
+                |> send (State.Went State.Library)
+                |> receive "page:saved" (readAfter 400)
+                |> page
+                |> Query.find [ class "stopped-facts" ]
+                |> Query.hasNot [ text "% of" ]
     , test "a text is split where sentences end" <|
         \_ ->
             Reader.sentences { kind = "p", spans = [ { text = "One, e.g. this. Two? Three", href = "" } ] }
                 |> Expect.equal [ { start = 0, end = 15 }, { start = 16, end = 20 }, { start = 21, end = 26 } ]
     ]
+
+
+{-| The answer to saving the highlight on the third sentence.
+-}
+savedReply : String -> Value
+savedReply note =
+    Encode.object
+        [ ( "id", Encode.int 1 )
+        , ( "connection:sent"
+          , Encode.object
+                [ ( "saved_id", Encode.int 1 )
+                , ( "block", Encode.int 2 )
+                , ( "first", Encode.int 0 )
+                , ( "last", Encode.int 0 )
+                , ( "note", Encode.string note )
+                , ( "draft", Encode.string "1-2-0" )
+                ]
+          )
+        ]
+
+
+{-| The first page, begun and then marked as read.
+-}
+readAfter : Int -> Value
+readAfter progress =
+    record 1 "Fern care" [] progress
+        |> Decode.decodeValue (Decode.dict Decode.value)
+        |> Result.withDefault Dict.empty
+        |> Dict.insert "read" (Encode.bool True)
+        |> Encode.dict identity identity
 
 
 {-| A page of ten sentences, opened from the list or at a passage.
@@ -309,10 +509,10 @@ paragraph number =
         ]
 
 
-code : String -> Value
-code content =
+lines : String -> Value
+lines content =
     Encode.object
-        [ ( "kind", Encode.string "code" )
+        [ ( "kind", Encode.string "p" )
         , ( "spans", Encode.list identity [ Encode.object [ ( "text", Encode.string content ), ( "href", Encode.string "" ) ] ] )
         ]
 
@@ -375,6 +575,7 @@ highlight savedId =
         , ( "last", Encode.int 0 )
         , ( "quote", Encode.string "Sentence number 2." )
         , ( "note", Encode.string "Seen." )
+        , ( "at", Encode.int 200 )
         ]
 
 
@@ -432,4 +633,8 @@ record number title tags progress =
         , ( "archived", Encode.bool False )
         , ( "tags", Encode.list Encode.string tags )
         , ( "saved_on", Encode.string "2026-12-24" )
+        , ( "around"
+          , Encode.object
+                [ ( "sentence", Encode.string "A first sentence." ), ( "cut", Encode.bool False ), ( "code", Encode.bool False ) ]
+          )
         ]

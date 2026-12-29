@@ -4,6 +4,7 @@ module Ui exposing (..)
 -}
 
 import Html exposing (Attribute, Html, a, button, i, mark, p, span, strong, text)
+import Data exposing (Saved)
 import Html.Attributes as Attr exposing (attribute, class, href, type_)
 import Html.Events exposing (onClick, preventDefaultOn)
 import Json.Decode as Decode
@@ -128,3 +129,20 @@ longTitle title =
 marked : String -> Html msg
 marked words_ =
     mark [ class "found" ] [ text words_ ]
+
+
+{-| The name of the site, which leads to the saved original.
+-}
+siteLink : Saved -> Html msg
+siteLink saved =
+    if saved.url == "" then
+        span [] [ text "Pasted text" ]
+
+    else
+        a
+            [ href saved.url
+            , Attr.target "_blank"
+            , Attr.rel "noopener noreferrer"
+            , attribute "aria-label" (saved.site ++ ", the original")
+            ]
+            [ text saved.site ]
