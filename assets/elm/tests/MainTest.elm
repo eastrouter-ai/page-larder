@@ -34,6 +34,8 @@ connectionTests =
     describe "The connection"
         [ test "is not open before the channel is joined, and nothing is said about it" <|
             \_ -> Expect.all [ connection "lost", notice "" ] Main.init
+        , test "is reported when lost before the first join" <|
+            \_ -> Main.init |> event "connection:lost" |> notice "Connection lost."
         , test "is open once joined" <|
             \_ -> Main.init |> event "connection:joined" |> Expect.all [ connection "open", notice "" ]
         , test "is reported when lost" <|
@@ -41,7 +43,7 @@ connectionTests =
                 Main.init
                     |> event "connection:joined"
                     |> event "connection:lost"
-                    |> Expect.all [ connection "lost", notice "Connection lost. Reconnecting…" ]
+                    |> Expect.all [ connection "lost", notice "Connection lost." ]
         , test "is open again after the next join" <|
             \_ ->
                 Main.init

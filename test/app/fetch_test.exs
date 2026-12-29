@@ -109,7 +109,8 @@ defmodule App.FetchTest do
     assert message =~ "private networks"
 
     for path <- ["/file", "/mail"] do
-      assert {:error, "That is not the address of a web page."} =
+      assert {:error,
+              "That is not the address of a web page. It should look like https://example.org/an-article."} =
                App.Fetch.get(url <> path, @anyone)
     end
 
@@ -117,7 +118,8 @@ defmodule App.FetchTest do
     assert found == url <> "/new?a=b%20c"
     assert {:ok, %{body: "end"}} = App.Fetch.get(url <> "/5", @anyone)
 
-    assert {:error, "The site keeps sending us on to other addresses."} =
+    assert {:error,
+            "The site keeps sending us on to other addresses. Open the page in your browser, copy its text and paste it here."} =
              App.Fetch.get(url <> "/6", @anyone)
   end
 
@@ -139,7 +141,9 @@ defmodule App.FetchTest do
           <<255>>,
           "https://example.org/" <> String.duplicate("a", 2000)
         ] do
-      assert App.Fetch.normalize(wrong) == {:error, "That is not the address of a web page."},
+      assert App.Fetch.normalize(wrong) ==
+               {:error,
+                "That is not the address of a web page. It should look like https://example.org/an-article."},
              wrong
     end
   end
@@ -171,13 +175,21 @@ defmodule App.FetchTest do
       end)
 
     for path <- ["/", "/zip"],
-        do: assert({:error, "That page is too large."} = App.Fetch.get(url <> path, @anyone))
+        do:
+          assert(
+            {:error, "The page is too large to keep. Copy the part you want and paste it here."} =
+              App.Fetch.get(url <> path, @anyone)
+          )
 
     assert {:ok, %{body: "small"}} = App.Fetch.get(url <> "/small", @anyone)
 
     for path <- ["/broken", "/cut"],
         do:
-          assert({:error, "The page could not be fetched."} = App.Fetch.get(url <> path, @anyone))
+          assert(
+            {:error,
+             "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
+              App.Fetch.get(url <> path, @anyone)
+          )
   end
 
   test "headers without an end are given up" do
@@ -214,7 +226,11 @@ defmodule App.FetchTest do
       end)
 
     started = System.monotonic_time(:millisecond)
-    assert {:error, "The page could not be fetched."} = App.Fetch.get(url, [time: 300] ++ @anyone)
+
+    assert {:error,
+            "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
+             App.Fetch.get(url, [time: 300] ++ @anyone)
+
     assert System.monotonic_time(:millisecond) - started < 4_000
   end
 
@@ -225,8 +241,14 @@ defmodule App.FetchTest do
         conn -> conn |> put_resp_content_type("image/png") |> send_resp(200, "png")
       end)
 
-    assert {:error, "The site answered with error 503."} = App.Fetch.get(url <> "/busy", @anyone)
-    assert {:error, "That address is not a page of text."} = App.Fetch.get(url, @anyone)
+    assert {:error,
+            "The site answered with an error (503). If you can open the page in your browser, copy its text and paste it here."} =
+             App.Fetch.get(url <> "/busy", @anyone)
+
+    assert {:error,
+            "That address is not a page of text. Copy the text you want and paste it here."} =
+             App.Fetch.get(url, @anyone)
+
     any = [statuses: :any, types: :any] ++ @anyone
     assert {:ok, %{status: 503, body: "busy"}} = App.Fetch.get(url <> "/busy", any)
     assert {:ok, %{status: 200, type: "image/png" <> _}} = App.Fetch.get(url, any)
@@ -234,7 +256,9 @@ defmodule App.FetchTest do
 
   test "only the usual ports of the web, unless others are asked for" do
     for url <- ["http://93.184.216.34:22/", "https://example.org:8443"] do
-      assert {:error, "Only the usual ports of the web can be fetched."} = App.Fetch.get(url)
+      assert {:error,
+              "Addresses in private networks and unusual ports can’t be fetched. Copy the text and paste it here instead."} =
+               App.Fetch.get(url)
     end
 
     for port <- [0, 99_999] do
@@ -265,7 +289,8 @@ defmodule App.FetchTest do
     for path <- ["/", "/flood"] do
       started = System.monotonic_time(:millisecond)
 
-      assert {:error, "The page could not be fetched."} =
+      assert {:error,
+              "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
                App.Fetch.get(url <> path, [time: 250] ++ @anyone)
 
       assert System.monotonic_time(:millisecond) - started < 4_000
@@ -275,23 +300,26 @@ defmodule App.FetchTest do
   test "work that crashes, takes too long or fills the memory ends as an error, and leaves nothing behind" do
     assert App.Fetch.limited(1_000, fn -> {:ok, 1} end) == {:ok, 1}
 
-    assert {:error, "The page could not be fetched."} =
+    assert {:error,
+            "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
              App.Fetch.limited(1_000, fn -> exit(:oops) end)
 
-    assert {:error, "The page could not be fetched."} =
+    assert {:error,
+            "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
              App.Fetch.limited(50, fn -> Process.sleep(:infinity) end)
 
-    assert {:error, "That page is too large."} =
+    assert {:error, "The page is too large to keep. Copy the part you want and paste it here."} =
              App.Fetch.limited(5_000, fn -> Enum.to_list(1..100_000_000) end)
 
     refute_receive _, 50
   end
 
   test "a site that is not there is an error" do
-    assert {:error, "The page could not be fetched."} =
+    assert {:error,
+            "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."} =
              App.Fetch.get("http://127.0.0.1:1/", @anyone)
 
-    assert {:error, "No site was found under that name."} =
+    assert {:error, "No site was found under that name. Check the address for a typing mistake."} =
              App.Fetch.get("http://gone.example/", lookup: fn _ -> [] end)
   end
 end

@@ -3,13 +3,14 @@ defmodule App.Saved do
   use Ecto.Schema
   import Ecto.Query
 
-  alias App.{Changes, Highlight, Readable, Repo}
+  alias App.{Changes, Highlight, Readable, Repo, Sentences}
 
   @max_text 500_000
 
   @derive {Jason.Encoder,
            only:
-             ~w(id url title site published words progress read favourite archived tags saved_on)a}
+             ~w(id url title site published words progress read favourite archived tags saved_on
+                place_block place_sentence around opened_at)a}
   schema "saved" do
     field :owner_id, :integer
     field :url, :string
@@ -24,6 +25,15 @@ defmodule App.Saved do
     field :archived, :boolean, default: false
     field :tags, {:array, :string}, default: []
     field :saved_on, :string, virtual: true
+
+    # The sentence where the reader stopped: its block, and its number in the block. `progress` is how far that is.
+    field :place_block, :integer
+    field :place_sentence, :integer
+    # The words of that sentence and around it, for the library. See `App.Sentences.around/3`.
+    field :around, :map
+
+    # When the page was last opened to read on. The library shows the place of the latest one large.
+    field :opened_at, :utc_datetime_usec
     timestamps()
   end
 
@@ -32,12 +42,23 @@ defmodule App.Saved do
   @doc "Without the text, which can be long."
   def list(owner_id) do
     fields = ~w(id url title site published words progress read favourite archived tags
-                inserted_at)a
+                inserted_at place_block place_sentence around opened_at)a
 
     from(s in of(owner_id), order_by: s.id, select: struct(s, ^fields))
     |> Repo.all()
-    |> Enum.map(&dated/1)
+    |> Enum.map(&(&1 |> first_words(owner_id) |> dated()))
   end
+
+  # A page from before that was never started gets its first sentence here, once. One with a percentage gets the
+  # sentence at that place from the page, when it is opened.
+  defp first_words(%{around: nil, progress: 0} = saved, owner_id) do
+    mine = from s in of(owner_id), where: s.id == ^saved.id
+    around = Sentences.around(Repo.one!(from s in mine, select: s.blocks), 0, 0)
+    Repo.update_all(mine, set: [around: around])
+    %{saved | around: around}
+  end
+
+  defp first_words(saved, _owner_id), do: saved
 
   defp dated(saved),
     do: %{saved | saved_on: Date.to_iso8601(NaiveDateTime.to_date(saved.inserted_at))}
@@ -47,13 +68,16 @@ defmodule App.Saved do
 
   def get(_owner_id, _id), do: nil
 
+  def missing_address,
+    do: "The address is missing. Paste the address of a page into the field."
+
   @doc "Saves the page at an address. One that is saved already is not fetched again."
   def read(owner_id, address) do
     address = address |> String.trim() |> with_scheme()
 
     cond do
       address == "" ->
-        {:error, "Type the address of a page."}
+        {:error, missing_address()}
 
       saved = by_url(owner_id, address) ->
         again(saved)
@@ -73,15 +97,15 @@ defmodule App.Saved do
 
     cond do
       title == "" ->
-        {:error, "Give the text a title."}
+        {:error, "The title is missing. Give the text a name, so that you can find it again."}
 
       String.length(text) > @max_text ->
-        {:error, "That text is too long."}
+        {:error, "The text is too long. Split it and save it in parts."}
 
       true ->
         case blocks(text) do
           [] ->
-            {:error, "Paste the text to save."}
+            {:error, "The text is missing. Paste it into the large field."}
 
           blocks ->
             same =
@@ -106,10 +130,28 @@ defmodule App.Saved do
       when flag in ~w(read favourite archived) and is_boolean(value),
       do: change(owner_id, id, [{String.to_existing_atom(flag), value}])
 
-  def flag(_owner_id, _id, _flag, _value), do: {:error, "That can't be changed."}
+  def flag(_owner_id, _id, _flag, _value),
+    do: {:error, "That can’t be changed. Open the page again and try once more."}
 
-  def progress(owner_id, id, progress) when is_integer(progress),
-    do: change(owner_id, id, progress: progress |> max(0) |> min(1000))
+  @doc "Keeps the place: how far it is, and the sentence there if the page names one that the text has."
+  def progress(owner_id, id, progress, block \\ nil, number \\ nil) when is_integer(progress) do
+    progress = progress |> max(0) |> min(1000)
+
+    with %{} = saved <- get(owner_id, id),
+         %{} = around <- Sentences.around(saved.blocks, block, number) do
+      change(owner_id, id,
+        progress: progress,
+        place_block: block,
+        place_sentence: number,
+        around: around
+      )
+    else
+      _ -> change(owner_id, id, progress: progress, place_block: nil, place_sentence: nil)
+    end
+  end
+
+  @doc "Notes that the page is being read, so that the library can show its place."
+  def opened(owner_id, id), do: change(owner_id, id, opened_at: DateTime.utc_now())
 
   def tag(owner_id, id, tags) do
     tags =
@@ -121,10 +163,12 @@ defmodule App.Saved do
 
     cond do
       Enum.any?(tags, &(String.length(&1) > 40)) ->
-        {:error, "A tag can have 40 characters. Shorten the long one."}
+        {:error,
+         "A tag can have up to 40 characters. Your tags were not saved. Shorten the long one and save again."}
 
       length(tags) > 20 ->
-        {:error, "A page can have 20 tags."}
+        {:error,
+         "A page can have up to 20 tags. Your tags were not saved. Remove some and save again."}
 
       true ->
         change(owner_id, id, tags: tags)
@@ -141,10 +185,12 @@ defmodule App.Saved do
     :ok
   end
 
+  def gone, do: "This page is gone. It was deleted, perhaps in another window."
+
   defp change(owner_id, id, changes) do
     case get(owner_id, id) do
       nil ->
-        {:error, "That page is gone."}
+        {:error, gone()}
 
       saved ->
         saved = saved |> Ecto.Changeset.change(changes) |> Repo.update!()
@@ -163,7 +209,7 @@ defmodule App.Saved do
 
   defp again(saved) do
     :ok = change(saved.owner_id, saved.id, archived: false)
-    {:ok, %{id: saved.id}}
+    {:ok, %{id: saved.id, again: true}}
   end
 
   defp insert(owner_id, page) do
@@ -177,7 +223,8 @@ defmodule App.Saved do
         site: page.site,
         published: page.published,
         blocks: page.blocks,
-        words: words
+        words: words,
+        around: Sentences.around(page.blocks, 0, 0)
       })
 
     Changes.tell(owner_id, "page:saved", dated(saved))

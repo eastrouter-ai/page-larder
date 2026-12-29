@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Out of date · page-larder</title>
+    <link rel="icon" href="/design/img/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/built/base.css">
+    <link rel="stylesheet" href="/built/page.css">
+  </head>
+  <body>
+    <div class="door">
+      <a class="name" href="/">page-larder</a>
+      <main class="door-in">
+        <h1 class="begin-line">This page was open for too long.</h1>
+        <p class="begin-how">What you just sent did not arrive, and nothing was changed. Open <span class="nb">page-larder</span> again and repeat the last step.</p>
+        <a class="btn" href="/">Open page-larder</a>
+        <p class="begin-how">If this keeps happening, your browser may be refusing <span class="nb">page-larder</span>’s cookie. Allow cookies for this address.</p>
+      </main>
+    </div>
+  </body>
+</html>

@@ -20,9 +20,15 @@ defmodule AppWeb.SessionController do
 
     case Accounts.log_in(email, password, get_session(conn, :known_email)) do
       {:ok, user} -> start_session(conn, user)
-      refused -> refuse(conn, :log_in, email, refused)
+      refused -> refuse(conn, :log_in, email, missing(password, refused))
     end
   end
+
+  # A form without a password is tried like any other, and told what it lacks.
+  defp missing("", {:error, "Email address and password" <> _}),
+    do: {:error, "Enter your password."}
+
+  defp missing(_password, refused), do: refused
 
   def sign_up_form(conn, _params) do
     cond do
@@ -94,7 +100,7 @@ defmodule AppWeb.SessionController do
     {status, message} =
       case refused do
         {:error, message} -> {422, message}
-        :busy -> {503, "The app is busy. Please try again in a moment."}
+        :busy -> {503, "page-larder is busy. Try again in a moment."}
       end
 
     conn |> put_status(status) |> show(form, email, message)
@@ -102,15 +108,37 @@ defmodule AppWeb.SessionController do
 
   defp show(conn, form, email \\ "", problem \\ nil) do
     other = other(form)
-    options = [email: email, problem: problem, new: form == :sign_up, other: other]
+
+    options = [
+      email: email,
+      problem: problem,
+      at: at(problem),
+      new: form == :sign_up,
+      first: not Accounts.owner?(),
+      other: other
+    ]
 
     case form do
       :log_in -> render(conn, :form, [title: "Log in", path: "/log-in"] ++ options)
-      :sign_up -> render(conn, :form, [title: "Create your account", path: "/sign-up"] ++ options)
+      :sign_up -> render(conn, :form, [title: "Create account", path: "/sign-up"] ++ options)
+    end
+  end
+
+  # The field that a message is about, so that it stands there. nil for the form as a whole.
+  defp at(nil), do: nil
+
+  defp at(message) do
+    cond do
+      message =~ ~r/\A(Enter a full email|That email|There is an account)/ -> :email
+      message =~ ~r/\A(The password|Enter your password)/ -> :password
+      true -> nil
     end
   end
 
   # The way to the other form, where it leads somewhere.
-  defp other(:log_in), do: if(Accounts.sign_ups_open?(), do: {"/sign-up", "Create your account"})
-  defp other(:sign_up), do: if(Accounts.owner?(), do: {"/log-in", "Log in"})
+  defp other(:log_in),
+    do: if(Accounts.sign_ups_open?(), do: {"/sign-up", "Create one", "No account yet?"})
+
+  defp other(:sign_up),
+    do: if(Accounts.owner?(), do: {"/log-in", "Log in", "You have an account already?"})
 end

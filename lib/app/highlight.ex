@@ -67,12 +67,14 @@ defmodule App.Highlight do
     else
       _ ->
         if String.length(note) > @max_note,
-          do: {:error, "That remark is too long. It can have 5,000 characters."},
-          else: {:error, "That passage can't be found."}
+          do:
+            {:error,
+             "A remark can have up to 5,000 characters. It is not saved yet. Shorten it and save again."},
+          else: {:error, "That passage can’t be found. Open the page again and mark it anew."}
     end
   end
 
-  def mark(_owner_id, _), do: {:error, "That passage can't be marked."}
+  def mark(_owner_id, _), do: {:error, "That passage can’t be marked. Choose it again."}
 
   def delete(owner_id, id) when is_integer(id) do
     Repo.delete_all(from h in of(owner_id), where: h.id == ^id)

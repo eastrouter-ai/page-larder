@@ -1,5 +1,9 @@
 # page-larder
 
+**A read-it-later library for your own server. It opens on the sentence you stopped at.**
+
+![Demo](docs/demo.png)
+
 Save articles to read later on your own server: just the text, without the clutter, searchable and with your highlights.
 
 An open-source take on Acme Reader, not affiliated with Acme Inc.
@@ -18,19 +22,20 @@ git clone https://github.com/eastrouter-ai/page-larder && cd page-larder && dock
 
 The first start builds the app, which can take a few minutes. Then open <http://localhost:4000>. Ctrl+C stops it, and `docker compose up` in the same folder starts it again. After a `git pull`, run `docker compose up --build`.
 
-## Usage
+## What it does
 
-- **Save a page:** type its address under *Web address* and press *Save page*. The server keeps the title, site, date and the readable text, without menus and advertising.
-- **Paste a text:** for pages that can't be fetched, choose *Paste a text instead*. Empty lines divide paragraphs; lines starting with `# `, `- ` or `> ` become headings, list items and quotes.
-- **Read:** open a page for a calm view. Choose text size and width; the app shows the reading time and how far you got, and opens it at the same place next time. Jumping to a passage from a search or a highlight keeps that place, unless you choose *Read on from here*.
-- **Highlight:** press *Mark passages*, choose a sentence (and another in the same paragraph to take all between), add a remark (up to 5,000 characters) and save. *Highlights* lists them all and leads back to each place.
-- **Search:** every word you type must be in a title or text. Matching sentences are shown with the words marked. A search can have 500 characters and lists the newest 50 matching pages.
-- **Sort:** add tags (up to 20 a page, 40 characters each), mark pages as read or favourite, archive or delete them.
-- **Download:** *Download everything (Markdown)* gives you all pages and highlights as one file.
+- **Keeps your place.** The library shows the sentence where you stopped, in large letters. Press it, and you are back in the middle of the text. Looking around or jumping elsewhere keeps your place, until you read on from there or choose *Read on from here*.
+- **Keeps the text.** Under *Save a page*, paste an address and press *Save*. The server keeps the title, site, date and the readable text, without menus and advertising. A page you have already comes back out of the archive, with its place, tags and highlights.
+- **Takes a pasted text.** If a page can’t be fetched, choose *Paste a text instead*. Empty lines divide paragraphs. Lines starting with `# `, `- ` or `> ` become headings, list items and quotes.
+- **Finds a word.** *Search every text* looks through titles and texts, also in the archive. Every word you type must be there. Each page shows up to five of the sentences with your words, and each leads to its place. A search can have 500 characters and lists the newest 50 matching pages.
+- **Marks passages.** Press *Mark passages* and then a sentence, and a second one in the same paragraph to take all between. Add a remark (up to 5,000 characters) and save the highlight. *Highlights* lists them all, each with the way back to the text.
+- **Stays tidy.** Tags (up to 20 a page, 40 characters each), favourites, read, an archive, and deleting.
+- **Reads the way you like.** Three text sizes, three widths, light and dark, on a computer and in the browser of a phone.
+- **Lets you leave.** *Download everything as Markdown* gives you all pages and highlights as one file.
 
-## Example
+## What it doesn’t do
 
-![Demo](docs/demo.png)
+There are no apps for phones and no browser extension. It doesn’t keep pictures, read aloud, share pages or use AI, and it can’t fetch pages that need a log-in.
 
 ## Settings
 
@@ -105,6 +110,10 @@ mix local.hex
 mix local.rebar
 npm install -g elm@0.19.3-0 elm-test@0.19.3-0
 ```
+
+## Fonts
+
+The program includes [Brygada 1918](https://github.com/kosmynkab/Brygada-1918) and [Host Grotesk](https://github.com/Element-Type/HostGrotesk), both under the SIL Open Font License 1.1. The licences are in `priv/static/design/fonts/`.
 
 ## Licence
 

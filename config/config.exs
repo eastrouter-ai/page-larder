@@ -23,7 +23,7 @@ config :esbuild,
   version: "0.25.4",
   app: [
     args: ~w(js/app.js css/base.css css/page.css --bundle --minify --target=es2022
-      --outdir=../priv/static/built --entry-names=[name]),
+      --outdir=../priv/static/built --entry-names=[name] --external:/design/*),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
   ]

@@ -26,5 +26,6 @@ defmodule App.Prefs do
     Changes.tell(owner_id, "prefs:saved", prefs)
   end
 
-  def set(_owner_id, _size, _width), do: {:error, "There is no such setting."}
+  def set(_owner_id, _size, _width),
+    do: {:error, "There is no such setting. Choose one of those shown."}
 end

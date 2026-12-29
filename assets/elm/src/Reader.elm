@@ -1,19 +1,28 @@
-module Reader exposing (Sentence, plain, sentences, view)
+module Reader exposing (Item, Sentence, Text, around, indexAt, indexOf, item, itemsOf, plain, progressOf, sentences, size, text)
 
-{-| The text of a saved page, split into sentences so that passages can be marked and shown again.
+{-| The text of a saved page, divided into sentences so that a place and a passage can be kept and shown again.
+`App.Sentences` divides it the same way on the server.
 -}
 
-import Article exposing (Block, Span)
-import Html exposing (Attribute, Html, a, aside, blockquote, code, div, h2, li, mark, ol, p, pre, span, text, ul)
-import Html.Attributes exposing (class, classList, href, id, rel, target)
-import Html.Events exposing (preventDefaultOn)
-import Json.Decode as Decode
+import Array exposing (Array)
+import Article exposing (Block)
+import Data exposing (Around)
 
 
 {-| Where a sentence starts and ends in the text of its block.
 -}
 type alias Sentence =
     { start : Int, end : Int }
+
+
+{-| One sentence of the whole text. `at` is how many letters are before it.
+-}
+type alias Item =
+    { index : Int, block : Int, number : Int, words : String, at : Int }
+
+
+type alias Text =
+    { blocks : List Block, items : Array Item, length : Int }
 
 
 plain : Block -> String
@@ -72,171 +81,148 @@ startsNew words =
             True
 
 
-type alias Options msg =
-    { marking : Bool
-    , marked : Int -> Int -> Bool
-    , chosen : Int -> Int -> Bool
-    , pick : Int -> Int -> msg
-    , remarks : Int -> List String
-    }
-
-
-{-| Each block has the id "b-<number>". Items that follow each other become one list.
--}
-view : Options msg -> List Block -> List (Html msg)
-view options blocks =
-    group options (List.indexedMap Tuple.pair blocks) []
-
-
-group : Options msg -> List ( Int, Block ) -> List (Html msg) -> List (Html msg)
-group options blocks done =
-    case blocks of
-        [] ->
-            List.reverse done
-
-        ( index, block ) :: rest ->
-            if block.kind == "li" || block.kind == "ol" then
-                let
-                    ( items, after ) =
-                        run block.kind blocks []
-
-                    list =
-                        if block.kind == "ol" then
-                            ol
-
-                        else
-                            ul
-                in
-                group options after (list [] (List.map (viewBlock options) items) :: done)
-
-            else
-                group options rest (viewBlock options ( index, block ) :: done)
-
-
-run : String -> List ( Int, Block ) -> List ( Int, Block ) -> ( List ( Int, Block ), List ( Int, Block ) )
-run kind blocks taken =
-    case blocks of
-        ( index, block ) :: rest ->
-            if block.kind == kind then
-                run kind rest (( index, block ) :: taken)
-
-            else
-                ( List.reverse taken, blocks )
-
-        [] ->
-            ( List.reverse taken, [] )
-
-
-viewBlock : Options msg -> ( Int, Block ) -> Html msg
-viewBlock options ( index, block ) =
+text : List Block -> Text
+text blocks =
     let
-        inside =
-            viewSentences options index block
-
-        remarks =
-            List.map (\note -> aside [ class "remark" ] [ text note ]) (options.remarks index)
-
-        at =
-            id ("b-" ++ String.fromInt index)
-    in
-    case block.kind of
-        "li" ->
-            li [ at ] (inside ++ remarks)
-
-        "ol" ->
-            li [ at ] (inside ++ remarks)
-
-        kind ->
-            div [ at, class "block" ]
-                ((case kind of
-                    "h" ->
-                        h2 [] inside
-
-                    "quote" ->
-                        blockquote [] inside
-
-                    "code" ->
-                        pre [] [ code [] inside ]
-
-                    _ ->
-                        p [] inside
-                 )
-                    :: remarks
-                )
-
-
-viewSentences : Options msg -> Int -> Block -> List (Html msg)
-viewSentences options index block =
-    let
-        whole =
-            plain block
-
-        all =
-            sentences block
-
-        one number sentence =
+        add ( block, content ) done =
             let
-                content =
-                    pieces (not options.marking) sentence 0 block.spans
+                whole =
+                    plain content
 
-                marked =
-                    options.marked index number
+                one ( number, sentence ) ( items, index, length ) =
+                    let
+                        words =
+                            String.slice sentence.start sentence.end whole
+                    in
+                    ( Item index block number words length :: items, index + 1, length + String.length words )
+            in
+            List.foldl one done (List.indexedMap Tuple.pair (sentences content))
 
-                chosen =
-                    options.chosen index number
+        ( all, _, total ) =
+            List.foldl add ( [], 0, 0 ) (List.indexedMap Tuple.pair blocks)
+    in
+    { blocks = blocks, items = Array.fromList (List.reverse all), length = total }
 
-                shown =
-                    if options.marking then
-                        a
-                            [ href "#"
-                            , classList [ ( "sentence", True ), ( "marked", marked ), ( "chosen", chosen ) ]
-                            , onPick (options.pick index number)
-                            ]
-                            content
 
-                    else if marked then
-                        mark [] content
+{-| How many sentences there are. It is also the index of the end.
+-}
+size : Text -> Int
+size whole =
+    Array.length whole.items
+
+
+item : Int -> Text -> Maybe Item
+item index whole =
+    Array.get index whole.items
+
+
+itemsOf : Int -> Text -> List Item
+itemsOf block whole =
+    List.filter (\one -> one.block == block) (Array.toList whole.items)
+
+
+indexOf : Int -> Int -> Text -> Maybe Int
+indexOf block number whole =
+    Array.toList whole.items
+        |> List.filter (\one -> one.block == block && one.number == number)
+        |> List.head
+        |> Maybe.map .index
+
+
+{-| How far a sentence is, in thousandths. Past the last one is the end.
+-}
+progressOf : Int -> Text -> Int
+progressOf index whole =
+    case item index whole of
+        Just one ->
+            min 999 (round (1000 * toFloat one.at / toFloat (max 1 whole.length)))
+
+        Nothing ->
+            1000
+
+
+{-| The sentence at so many thousandths, for a place that was kept as a number only.
+-}
+indexAt : Int -> Text -> Int
+indexAt progress whole =
+    Array.foldl
+        (\one found ->
+            if progressOf one.index whole <= progress then
+                one.index
+
+            else
+                found
+        )
+        0
+        whole.items
+
+
+{-| What the library shows of a place, as `App.Sentences.around` does it, so that the way back is right at once.
+-}
+around : Int -> Text -> Maybe Around
+around index whole =
+    item index whole
+        |> Maybe.map
+            (\here ->
+                let
+                    same =
+                        itemsOf here.block whole
+
+                    following =
+                        List.head (List.drop (here.block + 1) whole.blocks)
+                            |> Maybe.andThen
+                                (\block ->
+                                    if block.kind == "p" then
+                                        Just (run (itemsOf (here.block + 1) whole) 0)
+
+                                    else
+                                        Nothing
+                                )
+
+                    ( words, isCut ) =
+                        cut 400 (String.trim here.words)
+                in
+                { sentence = words
+                , cut = isCut
+                , before =
+                    same
+                        |> List.filter (\one -> one.number == here.number - 1)
+                        |> List.head
+                        |> Maybe.map (\one -> Tuple.first (cut 400 (String.trim one.words)))
+                        |> Maybe.withDefault ""
+                , after = run (List.filter (\one -> one.number > here.number) same) 0
+                , next = Maybe.withDefault [] following
+                }
+            )
+
+
+run : List Item -> Int -> List ( Int, Int, String )
+run items length =
+    case items of
+        first :: rest ->
+            let
+                ( words, _ ) =
+                    cut (700 - length) (String.trim first.words)
+
+                now =
+                    length + String.length words
+            in
+            ( first.block, first.number, words )
+                :: (if now < 700 then
+                        run rest now
 
                     else
-                        span [] content
-            in
-            [ shown, text (String.slice sentence.end (nextStart number sentence) whole) ]
+                        []
+                   )
 
-        nextStart number sentence =
-            all |> List.drop (number + 1) |> List.head |> Maybe.map .start |> Maybe.withDefault sentence.end
-    in
-    List.concat (List.indexedMap one all)
-
-
-onPick : msg -> Attribute msg
-onPick msg =
-    preventDefaultOn "click" (Decode.succeed ( msg, True ))
-
-
-{-| The parts of the spans that lie in a sentence. `at` is where the first of the spans starts.
--}
-pieces : Bool -> Sentence -> Int -> List Span -> List (Html msg)
-pieces links sentence at spans =
-    case spans of
         [] ->
             []
 
-        first :: rest ->
-            let
-                end =
-                    at + String.length first.text
 
-                part =
-                    String.slice (max 0 (sentence.start - at)) (max 0 (min end sentence.end - at)) first.text
+cut : Int -> String -> ( String, Bool )
+cut longest words =
+    if String.length words > longest then
+        ( String.left longest words ++ "…", True )
 
-                after =
-                    pieces links sentence end rest
-            in
-            if part == "" then
-                after
-
-            else if first.href == "" || not links then
-                text part :: after
-
-            else
-                a [ href first.href, target "_blank", rel "noopener noreferrer" ] [ text part ] :: after
+    else
+        ( words, False )

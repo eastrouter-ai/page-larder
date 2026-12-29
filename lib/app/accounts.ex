@@ -10,7 +10,7 @@ defmodule App.Accounts do
   alias App.Accounts.{LoginLimit, User}
   alias App.{Repo, UserData}
 
-  @closed "Sign-up is closed. Ask the owner of this app for an account."
+  @closed "Sign-up is closed. Only the owner of this page-larder can give out accounts."
 
   @doc "The demo user, or nil once there is an account or a model."
   def demo do
@@ -141,14 +141,14 @@ defmodule App.Accounts do
     if LoginLimit.take(key) do
       case hashing(places, fn -> right_password?(user, password) end) do
         false ->
-          {:error, "This email address and password do not belong together."}
+          {:error, "Email address and password don’t belong together. Check both and try again."}
 
         right_or_busy ->
           LoginLimit.give_back(key)
           if right_or_busy == true, do: {:ok, user}, else: :busy
       end
     else
-      {:error, "Too many tries with this email address. Wait 15 minutes, then try again."}
+      {:error, "Too many tries with this address. Wait 15 minutes, then try again."}
     end
   end
 

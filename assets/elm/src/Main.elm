@@ -5,7 +5,7 @@ module Main exposing (Model, Msg(..), Step(..), init, main, step, update, view)
 
 import Browser
 import Channel exposing (Event)
-import Html exposing (Html, div, p, text)
+import Html exposing (Html, div)
 import Html.Attributes exposing (attribute, class)
 import Page
 
@@ -114,19 +114,19 @@ view model =
                 "lost"
             )
         ]
-        [ div [ class "connection", attribute "role" "status" ]
-            (if model.connection == Lost then
-                [ p [] [ text "Connection lost. Reconnecting…" ] ]
-
-             else
-                []
-            )
-        , case model.page of
+        [ case model.page of
             Just page ->
-                Html.map PageMsg (Page.view page)
+                Html.map PageMsg (Page.view (model.connection == Lost) page)
 
             Nothing ->
-                text ""
+                -- Before the first join nothing can have been typed.
+                div [ class "connection", attribute "role" "status" ]
+                    (if model.connection == Lost then
+                        [ Page.lostNotice " Trying again by itself." ]
+
+                     else
+                        []
+                    )
         ]
 
 

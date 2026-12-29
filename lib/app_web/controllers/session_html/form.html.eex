@@ -3,32 +3,48 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><%= @title %> · page-larder</title>
-    <link rel="icon" href="data:,">
+    <meta name="color-scheme" content="light dark">
+    <title><%= if @new, do: "Create account", else: "Log in" %> · page-larder</title>
+    <link rel="preload" href="/design/fonts/brygada-1918.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/design/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="icon" href="/design/img/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/built/base.css">
     <link rel="stylesheet" href="/built/page.css">
   </head>
   <body>
-    <main class="layout">
-      <h1><%= @title %></h1>
-      <form class="account-form" method="post" action="<%= @path %>">
-        <input type="hidden" name="_csrf_token" value="<%= Plug.CSRFProtection.get_csrf_token() %>">
-        <%!-- Screen readers read this out together with the field that has the focus. --%>
-        <p id="problem" class="problem" role="status"><%= @problem %></p>
-        <label for="email">Email</label>
-        <input id="email" name="email" type="email" autocomplete="username" required aria-describedby="problem" value="<%= @email %>"<%= if @email == "" do %> autofocus<% end %>>
-        <label for="password">Password</label>
+    <div class="door">
+      <a class="name" href="/">page-larder</a>
+      <main class="door-in">
         <%= if @new do %>
-          <p id="rule" class="muted">At least 10 characters.</p>
-          <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="problem rule"<%= if @email != "" do %> autofocus<% end %>>
+          <h1 class="begin-line">Make this library yours.</h1>
+          <%= if @first do %>
+            <p class="begin-how">The first account belongs to the owner of this <span class="nb">page-larder</span>. What was added while trying it out is deleted.</p>
+          <% else %>
+            <p class="begin-how">An account keeps your pages, your highlights and your places together.</p>
+          <% end %>
         <% else %>
-          <input id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="problem"<%= if @email != "" do %> autofocus<% end %>>
+          <h1 class="begin-line"><i class="caret" aria-hidden="true"></i>Back to the sentence you stopped at.</h1>
         <% end %>
-        <button><%= @title %></button>
-      </form>
-      <%= if @other do %>
-        <p><a href="<%= elem(@other, 0) %>"><%= elem(@other, 1) %></a></p>
-      <% end %>
-    </main>
+        <form class="door-form" method="post" action="<%= @path %>"<%= if @new do %> novalidate<% end %>>
+          <input type="hidden" name="_csrf_token" value="<%= Plug.CSRFProtection.get_csrf_token() %>">
+          <%= if @at == nil do %><%= problem(@problem) %><% end %>
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required aria-describedby="problem" value="<%= @email %>"<%= if @at == :email do %> aria-invalid="true"<% end %><%= if @email == "" do %> autofocus<% end %>>
+          <%= if @at == :email do %><%= problem(@problem) %><% end %>
+          <label for="password">Password</label>
+          <%= if @new do %>
+            <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="problem rule"<%= if @at == :password do %> aria-invalid="true"<% end %><%= if @email != "" do %> autofocus<% end %>>
+            <p id="rule" class="rule">At least 10 characters</p>
+          <% else %>
+            <input id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="problem"<%= if @at == :password do %> aria-invalid="true"<% end %><%= if @email != "" do %> autofocus<% end %>>
+          <% end %>
+          <%= if @at == :password do %><%= problem(@problem) %><% end %>
+          <button class="btn"><%= @title %></button>
+        </form>
+        <%= if @other do %>
+          <p class="door-other"><%= elem(@other, 2) %> <a href="<%= elem(@other, 0) %>"><%= elem(@other, 1) %></a></p>
+        <% end %>
+      </main>
+    </div>
   </body>
 </html>

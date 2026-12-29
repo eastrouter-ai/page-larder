@@ -42,8 +42,14 @@ defmodule AppWeb.SessionControllerTest do
       demo = Accounts.demo()
       page = page(build_conn())
       assert page =~ ~s(data-topic="page:#{demo.id}")
-      assert page =~ ~s(<a href="/sign-up">Create your account</a>)
+      assert page =~ ~s(<a href="/sign-up">Create an account</a>)
       refute page =~ "Log out"
+      form = build_conn() |> get("/sign-up") |> html_response(200)
+
+      assert form =~ ~s(<button class="btn">Create account</button>)
+
+      assert form =~ ~r/name="email"[^>]*autofocus/
+      assert form =~ ~s(name="email")
     end
 
     test "is the log-in page once there is an account" do
@@ -51,7 +57,7 @@ defmodule AppWeb.SessionControllerTest do
       conn = get(build_conn(), "/")
       assert redirected_to(conn) == "/log-in"
       page = conn |> get("/log-in") |> html_response(200)
-      refute page =~ "Create your account"
+      refute page =~ "Create an account"
       assert %{"topic" => nil, "token" => nil} = socket_token(build_conn())
       # A form that is closed is not shown.
       assert redirected_to(get(build_conn(), "/sign-up")) == "/log-in"
@@ -68,7 +74,7 @@ defmodule AppWeb.SessionControllerTest do
       page = page(conn)
       assert page =~ "ada@example.com"
       assert page =~ "Log out"
-      refute page =~ "Create your account"
+      refute page =~ "Create an account"
 
       topic = demo_socket.id
       assert_receive %Broadcast{topic: ^topic, event: "disconnect"}
@@ -91,9 +97,10 @@ defmodule AppWeb.SessionControllerTest do
 
     test "says what is wrong and keeps the address" do
       page = build_conn() |> sign_up(%{@ada | "password" => "short"}) |> html_response(422)
-      assert page =~ "Choose a password of 10 to 200 characters."
+      assert page =~ "The password needs 10 to 200 characters."
       assert page =~ ~s(value="ada@example.com")
       refute page =~ ~s(value="short")
+      assert page =~ ~r/name="password"[^>]*autofocus/
     end
   end
 
@@ -106,7 +113,7 @@ defmodule AppWeb.SessionControllerTest do
     test "with a wrong password says so and keeps the address, as text" do
       conn = log_in(build_conn(), %{"email" => ~s("><b>x), "password" => "wrong password"})
       page = html_response(conn, 422)
-      assert page =~ "This email address and password do not belong together."
+      assert page =~ "Email address and password don’t belong together."
       assert page =~ ~s(value="&quot;&gt;&lt;b&gt;x")
       assert redirected_to(get(conn, "/")) == "/log-in"
     end
@@ -141,9 +148,9 @@ defmodule AppWeb.SessionControllerTest do
       end
     end
 
-    test "strange forms are wrong passwords" do
+    test "strange forms are refused like a form without a password" do
       for fields <- [%{}, %{"email" => %{"a" => "b"}, "password" => ["x"]}] do
-        assert build_conn() |> log_in(fields) |> html_response(422) =~ "do not belong together"
+        assert build_conn() |> log_in(fields) |> html_response(422) =~ "Enter your password."
       end
     end
 
@@ -159,7 +166,7 @@ defmodule AppWeb.SessionControllerTest do
   test "every form needs its token, and says what to do without it" do
     for path <- ["/sign-up", "/log-in", "/log-out"] do
       {403, _, page} = assert_error_sent 403, fn -> send_form(build_conn(), path, @ada) end
-      assert page =~ "out of date"
+      assert page =~ "This page was open for too long."
     end
 
     assert Accounts.sign_ups_open?()

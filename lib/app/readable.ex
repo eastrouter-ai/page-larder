@@ -38,7 +38,9 @@ defmodule App.Readable do
   end
 
   defp found([], _url, _title, _site, _date),
-    do: {:error, "No readable text was found on that page."}
+    do:
+      {:error,
+       "No readable text was found on that page. If you can read it in your browser, copy its text and paste it here."}
 
   defp found(blocks, url, title, site, date) do
     title = String.slice(squash(title), 0, 300)
@@ -97,12 +99,25 @@ defmodule App.Readable do
 
     cond do
       # No letters of one byte or of UTF-8.
-      String.contains?(body, <<0>>) -> {:error, "The letters of that page can't be read."}
-      String.valid?(body) -> {:ok, body}
-      charset in ["utf-8", "utf8"] -> {:ok, String.replace_invalid(body)}
-      charset == nil and body =~ @utf8 -> {:ok, String.replace_invalid(body)}
-      charset == nil or charset in @western -> {:ok, western(body)}
-      true -> {:error, "The letters of that page can't be read."}
+      String.contains?(body, <<0>>) ->
+        {:error,
+         "The letters of that page can’t be read. Open it in your browser, copy its text and paste it here."}
+
+      String.valid?(body) ->
+        {:ok, body}
+
+      charset in ["utf-8", "utf8"] ->
+        {:ok, String.replace_invalid(body)}
+
+      charset == nil and body =~ @utf8 ->
+        {:ok, String.replace_invalid(body)}
+
+      charset == nil or charset in @western ->
+        {:ok, western(body)}
+
+      true ->
+        {:error,
+         "The letters of that page can’t be read. Open it in your browser, copy its text and paste it here."}
     end
   end
 

@@ -1,19 +1,24 @@
 defmodule App.Search do
   @moduledoc "Finds words in titles and texts, and shows them in their sentences."
 
-  alias App.{Repo, Saved}
+  alias App.{Repo, Saved, Sentences}
+
+  # How many found sentences a page shows. The rest is counted.
+  @shown 5
+  @longest 240
 
   @doc """
-  The pages that have every word of the query: how many there are, and the newest 50 of them. A text is a list of parts,
-  each with whether it was found.
+  The pages that have every word of the query: how many there are, and the newest 50 of them, each with its first found
+  sentences and how many more there are. A text is a list of parts, each with whether it was found. ' and ’ are the same
+  letter, and so are " and “ ”.
   """
   def run(owner_id, query) do
-    case query |> String.downcase() |> String.split() |> Enum.uniq() do
+    case query |> fold() |> String.split() |> Enum.uniq() do
       [] ->
         %{total: 0, results: []}
 
       words ->
-        {:ok, pattern} = words |> Enum.map_join("|", &Regex.escape/1) |> Regex.compile("iu")
+        {:ok, pattern} = words |> Enum.map_join("|", &loose/1) |> Regex.compile("iu")
 
         found =
           Saved.of(owner_id)
@@ -25,10 +30,13 @@ defmodule App.Search do
           found
           |> Enum.take(50)
           |> Enum.map(fn saved ->
+            {shown, rest} = saved |> matches(pattern) |> Enum.split(@shown)
+
             %{
               id: saved.id,
               title: parts(saved.title, pattern),
-              sentences: sentences(saved, pattern)
+              sentences: Enum.map(shown, &hit(&1, pattern)),
+              more: length(rest)
             }
           end)
 
@@ -36,33 +44,51 @@ defmodule App.Search do
     end
   end
 
+  # Small letters, and the straight form of each quotation mark.
+  defp fold(text),
+    do:
+      text
+      |> String.downcase()
+      |> String.replace(["‘", "’"], "'")
+      |> String.replace(["“", "”"], "\"")
+
+  # A pattern that finds a folded word with either kind of mark.
+  defp loose(word) do
+    word
+    |> Regex.escape()
+    |> String.replace("'", "['‘’]")
+    |> String.replace("\"", "[\"“”]")
+  end
+
   defp has_all?(saved, words) do
-    text = String.downcase(saved.title <> "\n" <> App.Readable.plain(saved.blocks))
+    text = fold(saved.title <> "\n" <> App.Readable.plain(saved.blocks))
     Enum.all?(words, &String.contains?(text, &1))
   end
 
-  defp sentences(saved, pattern) do
-    saved.blocks
-    |> Stream.with_index()
-    |> Stream.flat_map(fn {block, index} ->
-      block["spans"]
-      |> Enum.map_join(& &1["text"])
-      |> String.split(~r/(?<=[.!?…])\s+|\n/u, trim: true)
-      |> Enum.filter(&Regex.match?(pattern, &1))
-      |> Enum.map(&%{block: index, parts: parts(shorten(&1, pattern), pattern)})
-    end)
-    |> Enum.take(3)
+  # `{block, number, sentence}`, with the numbers of the page itself.
+  defp matches(saved, pattern) do
+    for {block, index} <- Enum.with_index(saved.blocks),
+        {sentence, number} <- Enum.with_index(Sentences.of(block)),
+        Regex.match?(pattern, sentence),
+        do: {index, number, String.trim(sentence)}
+  end
+
+  defp hit({block, number, sentence}, pattern) do
+    {shown, cut} = shorten(sentence, pattern)
+    %{block: block, sentence: number, cut: cut, parts: parts(shown, pattern)}
   end
 
   # A very long sentence is cut to what is around the first word found.
   defp shorten(sentence, pattern) do
-    if String.length(sentence) <= 240 do
-      sentence
+    if String.length(sentence) <= @longest do
+      {sentence, false}
     else
       [{at, _}] = Regex.run(pattern, sentence, return: :index, capture: :first)
       before = sentence |> binary_part(0, at) |> String.length()
       start = max(before - 100, 0)
-      "…" <> String.slice(sentence, start, 240) <> "…"
+      head = if start > 0, do: "…", else: ""
+      tail = if start + @longest < String.length(sentence), do: "…", else: ""
+      {head <> String.slice(sentence, start, @longest) <> tail, true}
     end
   end
 

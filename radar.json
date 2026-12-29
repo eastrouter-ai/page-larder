@@ -1,20 +1,18 @@
 {
   "test": "./check",
   "walk": [
-    { "fill": "Web address", "with": "https://sample.example/tide-pools" },
-    { "click": "Save page" },
-    { "see": "The quiet life of tide pools" },
-    { "click": "The quiet life of tide pools" },
-    { "click": "Mark passages" },
-    { "click": "A tide pool is a small world that is rebuilt twice a day." },
-    { "fill": "Remark", "with": "Read this to the kids before our trip to the coast." },
-    { "click": "Save highlight" },
-    { "see": "Read this to the kids before our trip to the coast." },
-    { "click": "Done marking" },
-    { "click": "Back to the list" },
-    { "click": "Highlights" },
-    { "see": "Read this to the kids before our trip to the coast." },
-    { "click": "Go to passage" },
-    { "see": "Who lives there" }
+    { "fill": "Save a page", "with": "https://sample.example/hedges" },
+    { "click": "Save" },
+    { "see": "What an old hedge can tell you" },
+    { "fill": "Save a page", "with": "https://sample.example/clocks" },
+    { "click": "Save" },
+    { "see": "Why a pendulum clock runs slow in summer" },
+    { "fill": "Search every text", "with": "gridiron" },
+    { "click": "Search" },
+    { "click": "A gridiron of brass and steel is handsome and fussy to build." },
+    { "see": "You’re at a sentence you searched for." },
+    { "click": "Back to Library" },
+    { "click": "Clear search" },
+    { "see": "Not started yet" }
   ]
 }

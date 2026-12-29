@@ -5,8 +5,9 @@ defmodule App.AccountsTest do
   alias App.Accounts.User
 
   @password "correct horse battery"
-  @no_match {:error, "This email address and password do not belong together."}
-  @closed {:error, "Sign-up is closed. Ask the owner of this app for an account."}
+  @no_match {:error,
+             "Email address and password don’t belong together. Check both and try again."}
+  @closed {:error, "Sign-up is closed. Only the owner of this page-larder can give out accounts."}
 
   defp allow_sign_ups do
     before = Application.fetch_env!(:app, Accounts)
@@ -107,17 +108,19 @@ defmodule App.AccountsTest do
       assert {:ok, %{role: "member"}} = Accounts.sign_up("bob@example.com", @password)
       assert Accounts.sign_ups_open?()
 
-      assert {:error, "There is already an account with this email address."} =
+      assert {:error,
+              "There is an account with this email address already. Log in instead, or use another address."} =
                Accounts.sign_up(" BOB@example.com", @password)
     end
 
     test "wants an email address, and a password of 10 to 200 characters" do
       for email <- ["", "  ", "ada", "a da@example.com", "@example.com"] do
-        assert {:error, "Enter an email address" <> _} = Accounts.sign_up(email, @password)
+        assert {:error, "Enter a full email address." <> _} = Accounts.sign_up(email, @password)
       end
 
       for password <- ["", "123456789", String.duplicate("é", 201)] do
-        assert {:error, "Choose a password" <> _} = Accounts.sign_up("ada@example.com", password)
+        assert {:error, "The password needs 10 to 200 characters" <> _} =
+                 Accounts.sign_up("ada@example.com", password)
       end
 
       allow_sign_ups()

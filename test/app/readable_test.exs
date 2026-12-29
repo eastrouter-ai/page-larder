@@ -172,7 +172,8 @@ defmodule App.ReadableTest do
     assert {:ok, %{blocks: [%{"spans" => [%{"text" => "café"}]}]}} =
              from("<meta charset=latin1><p>café", "text/html; charset=utf-8")
 
-    assert {:error, "The letters of that page can't be read."} =
+    assert {:error,
+            "The letters of that page can’t be read. Open it in your browser, copy its text and paste it here."} =
              from("<p>\x82\xB1\x82\xF1", "text/html; charset=shift_jis")
 
     assert {:ok, %{blocks: [_]}} = from("<p>ab\xFFcd", "text/html; charset=utf-8")
@@ -186,10 +187,14 @@ defmodule App.ReadableTest do
   end
 
   test "a page without text is an error, and strange ones are no crash" do
-    assert {:error, "No readable text was found on that page."} =
+    assert {:error,
+            "No readable text was found on that page. If you can read it in your browser, copy its text and paste it here."} =
              from("<html><body><img src=x></body></html>")
 
-    assert {:error, "No readable text was found on that page."} = from("")
+    assert {:error,
+            "No readable text was found on that page. If you can read it in your browser, copy its text and paste it here."} =
+             from("")
+
     assert plain(String.duplicate("<div>", 20_000) <> "deep") == "deep"
     assert plain("</p></div><p>a<table><td>b<li>c") =~ "b"
   end
@@ -273,6 +278,6 @@ defmodule App.ReadableTest do
   end
 
   test "an address is opened and read, or says what is wrong" do
-    assert {:error, "Addresses of private networks" <> _} = Readable.open("http://127.0.0.1/")
+    assert {:error, "Addresses in private networks" <> _} = Readable.open("http://127.0.0.1/")
   end
 end

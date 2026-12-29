@@ -32,7 +32,11 @@ defmodule App.Fetch do
   # What is encoded already stays as it is.
   defp encode(address), do: URI.encode(address, &(&1 == ?% or URI.char_unescaped?(&1)))
 
-  defp invalid, do: {:error, "That is not the address of a web page."}
+  defp invalid, do: {:error, wrong_address()}
+
+  def wrong_address,
+    do:
+      "That is not the address of a web page. It should look like https://example.org/an-article."
 
   @doc """
   `{:ok, %{url: where it was found, status: status, type: content type, body: bytes}}` or `{:error, message}`, after
@@ -103,11 +107,15 @@ defmodule App.Fetch do
   defp check_port(port, options) do
     if port in [80, 443] or options[:ports] == :any,
       do: :ok,
-      else: {:error, "Only the usual ports of the web can be fetched."}
+      else:
+        {:error,
+         "Addresses in private networks and unusual ports can’t be fetched. Copy the text and paste it here instead."}
   end
 
   defp redirect(_uri, _location, _options, _deadline, 0),
-    do: {:error, "The site keeps sending us on to other addresses."}
+    do:
+      {:error,
+       "The site keeps sending us on to other addresses. Open the page in your browser, copy its text and paste it here."}
 
   defp redirect(uri, location, options, deadline, redirects) do
     with {:ok, location} <- URI.new(encode(String.replace_invalid(location))),
@@ -124,10 +132,11 @@ defmodule App.Fetch do
 
     cond do
       options[:statuses] != :any and status not in 200..299 ->
-        {:error, "The site answered with error #{status}."}
+        {:error,
+         "The site answered with an error (#{status}). If you can open the page in your browser, copy its text and paste it here."}
 
       options[:types] != :any and not String.starts_with?(type, @text) ->
-        {:error, "That address is not a page of text."}
+        {:error, "That address is not a page of text. Copy the text you want and paste it here."}
 
       true ->
         with {:ok, body} <- unpack(body, headers["content-encoding"]),
@@ -142,13 +151,27 @@ defmodule App.Fetch do
     addresses = lookup.(host)
 
     cond do
-      addresses == [] -> {:error, "No site was found under that name."}
-      Enum.all?(addresses, allow) -> {:ok, hd(addresses)}
-      true -> {:error, "Addresses of private networks can't be fetched."}
+      addresses == [] ->
+        {:error, "No site was found under that name. Check the address for a typing mistake."}
+
+      Enum.all?(addresses, allow) ->
+        {:ok, hd(addresses)}
+
+      true ->
+        {:error,
+         "Addresses in private networks and unusual ports can’t be fetched. Copy the text and paste it here instead."}
     end
   end
 
+  # An address written as numbers, in whatever spelling, is not asked about: a slow name server must not decide.
   defp lookup(host, deadline) do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, ip} -> [ip]
+      {:error, _} -> resolve(host, deadline)
+    end
+  end
+
+  defp resolve(host, deadline) do
     Enum.flat_map([:inet, :inet6], fn family ->
       case :inet.getaddrs(String.to_charlist(host), family, left(deadline)) do
         {:ok, found} -> found
@@ -204,8 +227,13 @@ defmodule App.Fetch do
     end
   end
 
-  defp failed, do: {:error, "The page could not be fetched."}
-  defp too_large, do: {:error, "That page is too large."}
+  defp failed,
+    do:
+      {:error,
+       "The page could not be fetched. If you can open it in your browser, copy its text and paste it here."}
+
+  defp too_large,
+    do: {:error, "The page is too large to keep. Copy the part you want and paste it here."}
 
   defp close(conn, result) do
     Mint.HTTP.close(conn)

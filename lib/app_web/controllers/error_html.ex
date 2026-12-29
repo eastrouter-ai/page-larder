@@ -1,12 +1,12 @@
 defmodule AppWeb.ErrorHTML do
-  # A form whose token is missing or old.
-  def render("403.html", _assigns) do
-    {:safe,
-     ~s(<!DOCTYPE html><html lang="en"><title>Out of date</title><p>This page was out of date, so nothing was done. ) <>
-       ~s(<a href="/">Open the app again</a> and repeat it. If this keeps happening, your browser does not keep ) <>
-       ~s(the app's cookie.</p></html>)}
-  end
+  import Phoenix.Template, only: [embed_templates: 1]
 
-  # Turns "404.html" into "Not Found", and so on.
+  embed_templates "error_html/*"
+
+  # A form whose token is missing or old.
+  def render("403.html", assigns), do: out_of_date(assigns)
+  def render("404.html", assigns), do: not_found(assigns)
+
+  # Turns "500.html" into "Internal Server Error", and so on.
   def render(template, _assigns), do: Phoenix.Controller.status_message_from_template(template)
 end

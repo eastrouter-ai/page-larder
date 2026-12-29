@@ -1,104 +1,33 @@
-module Page exposing (Model, Msg, init, opened, received, update, view)
+module Page exposing (Model, Msg, init, lostNotice, opened, received, update, view)
 
 import Article
-import Browser.Dom as Dom
 import Channel exposing (Event)
+import Data exposing (..)
+import Dict
 import File.Download
-import Numbers
-import Parts
-import Reader
-import Records
-import Task
-import Html exposing (..)
-import Html.Attributes as Attr exposing (attribute, class, disabled, href, id, type_)
-import Html.Events exposing (on, onClick, onSubmit, preventDefaultOn)
-import Json.Decode as Decode exposing (Decoder, Value)
+import Go exposing (..)
+import Html exposing (Html, div, p, strong, text)
+import Html.Attributes exposing (attribute, class)
+import Html.Keyed as Keyed
+import Json.Decode as Decode exposing (Value)
 import Json.Encode as Encode
-type alias Saved =
-    { id : Int
-    , url : String
-    , title : String
-    , site : String
-    , published : String
-    , words : Int
-    , progress : Int
-    , read : Bool
-    , favourite : Bool
-    , archived : Bool
-    , tags : List String
-    , savedOn : String
-    }
-
-
-type alias Highlight =
-    { id : Int, savedId : Int, block : Int, first : Int, last : Int, quote : String, note : String }
-
-
-type alias Prefs =
-    { size : String, width : String }
-
-
-type alias Part =
-    { text : String, found : Bool }
-
-
-type alias Result_ =
-    { id : Int, title : List Part, sentences : List ( Int, List Part ) }
-
-
-type alias Found =
-    { query : String, total : Int, results : List Result_ }
-
-
-type Tab
-    = Library
-    | Highlights
-
-
-type Shelf
-    = All
-    | Unread
-    | Favourites
-    | Archive
-
-
-type alias Selection =
-    { block : Int, first : Int, last : Int, note : String, existing : Maybe Int, asked : Bool }
-
-
-type alias Open =
-    { id : Int
-    , blocks : Maybe (List Article.Block)
-    , target : Maybe Int
-    , progress : Int
-    , sent : Int
-
-    -- Set after a jump to a passage: where the reader looks now, while `progress` stays their place.
-    , peeking : Maybe Int
-    , marking : Bool
-    , selection : Maybe Selection
-    , tags : String
-    , asked : Bool
-    }
+import Library
+import Place
+import Process
+import Reader
+import ReaderPage
+import Server exposing (changeChosen, changed, message)
+import Records
+import State exposing (..)
+import Task
 
 
 type alias Model =
-    { pages : List Saved
-    , highlights : List Highlight
-    , prefs : Prefs
-    , tab : Tab
-    , shelf : Shelf
-    , tag : String
-    , address : String
-    , saving : Bool
-    , pasting : Bool
-    , title : String
-    , body : String
-    , query : String
-    , results : Maybe Found
-    , open : Maybe Open
-    , problem : String
-    }
+    State.Model
+
+
+type alias Msg =
+    State.Msg
 
 
 empty : Model
@@ -109,245 +38,408 @@ empty =
     , tab = Library
     , shelf = All
     , tag = ""
+    , kept = []
+    , big = Nothing
+    , more = Nothing
     , address = ""
-    , saving = False
+    , saving = Nothing
+    , saveProblem = ""
+    , pasteHelps = False
+    , again = Nothing
+    , fresh = Nothing
+    , over = False
     , pasting = False
     , title = ""
     , body = ""
+    , pasteProblem = ""
     , query = ""
     , results = Nothing
+    , searchProblem = ""
     , open = Nothing
-    , problem = ""
+    , notice = ""
+    , look = False
+    , tagDrafts = Dict.empty
+    , remarkDrafts = Dict.empty
     }
 
 
-type Msg
-    = Received Event
-    | Show Tab
-    | ShelfChosen Shelf
-    | TagChosen String
-    | AddressTyped String
-    | AddressSubmitted
-    | PasteToggled
-    | TitleTyped String
-    | BodyTyped String
-    | PasteSubmitted
-    | QueryTyped String
-    | SearchSubmitted
-    | SearchCleared
-    | Opened Int (Maybe Int)
-    | Closed
-    | Scrolled Int
-    | ReadOn
-    | Flagged Int String Bool
-    | TagsTyped String
-    | TagsSubmitted
-    | DeleteAsked Bool
-    | Deleted Int
-    | MarkingToggled
-    | Picked Int Int
-    | NoteTyped String
-    | SelectionSaved
-    | SelectionDropped
-    | RemoveAsked Bool
-    | Removed Int
-    | SizeChosen String
-    | WidthChosen String
-    | Export
-    | Nothing_
+
+-- What happens
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Received event ->
+            receive event model
+
+        Went tab ->
             let
-                next =
-                    receive event model
+                ( next, cmd ) =
+                    show tab "" model
             in
-            ( next
-            , case event.name of
-                "page:open:ok" ->
-                    restore next
-
-                "export:ok" ->
-                    Decode.decodeValue (Decode.field "text" Decode.string) event.payload
-                        |> Result.map (File.Download.string "page-larder.md" "text/markdown")
-                        |> Result.withDefault Cmd.none
-
-                _ ->
-                    Cmd.none
-            )
-
-        Show tab ->
-            stay { model | tab = tab, problem = "" }
+            ( next, Cmd.batch [ tabStep tab "", cmd, dom "top" [] ] )
 
         ShelfChosen shelf ->
-            stay { model | shelf = shelf }
+            stay { model | shelf = shelf, kept = [], fresh = Nothing, more = Nothing }
 
         TagChosen tag ->
-            stay { model | tag = tag }
+            stay
+                { model
+                    | tag =
+                        if model.tag == tag then
+                            ""
+
+                        else
+                            tag
+                    , kept = []
+                    , fresh = Nothing
+                }
+
+        ShowAll ->
+            stay { model | shelf = All, tag = "", kept = [] }
+
+        MoreToggled id ->
+            stay
+                { model
+                    | more =
+                        if model.more == Just id then
+                            Nothing
+
+                        else
+                            Just id
+                }
 
         AddressTyped address ->
-            stay { model | address = address }
+            -- What was wrong with the address is no longer said once it is being corrected.
+            stay { model | address = address, again = Nothing, saveProblem = "" }
 
         AddressSubmitted ->
-            if model.saving then
+            if model.saving /= Nothing then
                 stay model
 
+            else if String.trim model.address == "" then
+                ( { model | again = Nothing }, Channel.push "page:save" (Encode.object [ ( "address", Encode.string "" ) ]) )
+
             else
-                ( { model | saving = True, problem = "" }
+                ( { model
+                    | saving = Just model.address
+                    , saveProblem = ""
+                    , again = Nothing
+                    , fresh = Nothing
+                    , over = False
+                    , shelf = All
+                    , tag = ""
+                    , kept = []
+                  }
                 , Channel.push "page:save" (Encode.object [ ( "address", Encode.string model.address ) ])
                 )
 
-        PasteToggled ->
-            stay { model | pasting = not model.pasting }
+        GoToAddress ->
+            ( model, focus "#address" )
+
+        PasteOpened ->
+            ( { model | pasting = True }, Cmd.batch [ focus "#paste-title", dom "paste" [] ] )
+
+        PasteClosed ->
+            ( { model | pasting = False, pasteProblem = "", saveProblem = "", over = False }, focus ".save-head .link" )
 
         TitleTyped title ->
-            stay { model | title = title }
+            stay
+                { model
+                    | title = title
+                    , pasteProblem =
+                        if String.startsWith "The title" model.pasteProblem then
+                            ""
+
+                        else
+                            model.pasteProblem
+                }
 
         BodyTyped body ->
-            stay { model | body = body }
+            stay
+                { model
+                    | body = body
+                    , pasteProblem =
+                        if String.startsWith "The text" model.pasteProblem then
+                            ""
+
+                        else
+                            model.pasteProblem
+                }
 
         PasteSubmitted ->
-            ( { model | problem = "" }
+            ( { model | pasteProblem = "", again = Nothing }
             , Channel.push "page:paste" (Encode.object [ ( "title", Encode.string model.title ), ( "text", Encode.string model.body ) ])
             )
 
         QueryTyped query ->
-            stay { model | query = query }
+            let
+                typed =
+                    { model | query = query, searchProblem = "" }
+            in
+            if query == "" && model.results /= Nothing then
+                ( { typed | results = Nothing }, tabStep Library "" )
+
+            else
+                stay typed
 
         SearchSubmitted ->
             if String.trim model.query == "" then
                 stay { model | results = Nothing }
 
             else
-                ( { model | problem = "" }, Channel.push "search" (Encode.object [ ( "query", Encode.string model.query ) ]) )
+                ( { model | searchProblem = "", fresh = Nothing }, search model.query )
 
         SearchCleared ->
-            stay { model | query = "", results = Nothing }
+            ( { model | query = "", results = Nothing, big = Nothing } |> settle
+            , Cmd.batch [ tabStep Library "", focus "#find" ]
+            )
 
-        Opened id target ->
-            case find id model of
-                Just saved ->
-                    ( { model
-                        | problem = ""
-                        , open =
-                            Just
-                                { id = id
-                                , blocks = Nothing
-                                , target = target
-                                , progress = saved.progress
-                                , sent = saved.progress
-                                , peeking = Maybe.map (\_ -> 0) target
-                                , marking = False
-                                , selection = Nothing
-                                , tags = String.join ", " saved.tags
-                                , asked = False
+        Opened id jump ->
+            let
+                ( next, cmd ) =
+                    openPage id jump model
+            in
+            ( next, Cmd.batch [ pageStep model.tab id jump, cmd ] )
+
+        Slow id ->
+            inOpen id (\open -> { open | slow = True }) model
+
+        Arrived id ->
+            inOpen id (\open -> { open | arriving = False }) model
+
+        Rested id number ->
+            case ( model.open, Maybe.andThen .text model.open ) of
+                ( Just open, Just text_ ) ->
+                    if open.id == id && open.rests == number then
+                        keep { model | open = Just { open | place = Place.rested text_ open.place } }
+
+                    else
+                        stay model
+
+                _ ->
+                    stay model
+
+        LookAgain ->
+            ( model, dom "measure" [] )
+
+        BackPressed ->
+            ( model, dom "back" [] )
+
+        ReadOn ->
+            case ( model.open, Maybe.andThen .text model.open ) of
+                ( Just open, Just text_ ) ->
+                    let
+                        sentence =
+                            case open.jump of
+                                Just _ ->
+                                    if open.place.moved then
+                                        open.place.at
+
+                                    else
+                                        Tuple.first open.travels
+
+                                Nothing ->
+                                    open.place.at
+
+                        here =
+                            clamp 0 (Reader.size text_) sentence
+
+                        ( next, cmd ) =
+                            keep
+                                { model
+                                    | open =
+                                        Just { open | jump = Nothing, place = Place.readOn here open.place, sent = -1 }
                                 }
-                      }
-                    , Channel.push "page:open" (Encode.object [ ( "id", Encode.int id ) ])
+                    in
+                    ( next, Cmd.batch [ cmd, Channel.push "page:read" (Encode.object [ ( "id", Encode.int open.id ) ]), dom "still" [], dom "replace" [ ( "url", Encode.string ("/?p=" ++ String.fromInt open.id) ), ( "route", Encode.object (readerRoute model.tab open.id) ) ] ] )
+
+                _ ->
+                    stay model
+
+        GoToPlace ->
+            case model.open of
+                Just open ->
+                    ( { model | open = Just { open | jump = Nothing, place = Place.open open.place.here open.place.done } }
+                    , Cmd.batch
+                        [ dom "goto" [ ( "s", Encode.int open.place.here ) ]
+
+                        -- Back from a passage that was opened to one's own place: from here on this page is being read.
+                        , if open.jump == Nothing then
+                            Cmd.none
+
+                          else
+                            Channel.push "page:read" (Encode.object [ ( "id", Encode.int open.id ) ])
+                        ]
                     )
 
                 Nothing ->
                     stay model
 
-        Closed ->
-            ( { model | open = Nothing, problem = "" }
-            , case model.open of
-                Just open ->
-                    if open.progress /= open.sent then
-                        pushProgress open.id open.progress
-
-                    else
-                        Cmd.none
-
-                Nothing ->
-                    Cmd.none
-            )
-
-        Scrolled progress ->
-            case model.open of
-                Just open ->
-                    if open.blocks == Nothing then
-                        stay model
-
-                    else if open.peeking /= Nothing then
-                        stay { model | open = Just { open | peeking = Just progress } }
-
-                    else if abs (progress - open.sent) >= 30 || (progress == 1000 && open.sent /= 1000) then
-                        ( { model | open = Just { open | progress = progress, sent = progress } }, pushProgress open.id progress )
-
-                    else
-                        stay { model | open = Just { open | progress = progress } }
-
-                Nothing ->
-                    stay model
-
-        ReadOn ->
-            case model.open of
-                Just open ->
-                    case open.peeking of
-                        Just here ->
-                            ( { model | open = Just { open | progress = here, sent = here, peeking = Nothing } }
-                            , pushProgress open.id here
-                            )
-
-                        Nothing ->
-                            stay model
-
-                Nothing ->
-                    stay model
+        LookToggled ->
+            stay { model | look = not model.look }
 
         Flagged id flag value ->
-            ( model
+            -- A page that leaves the shelf by this press stays in its row, so that the same press takes it back.
+            ( { model
+                | kept =
+                    if model.open == Nothing then
+                        id :: model.kept
+
+                    else
+                        model.kept
+              }
             , Channel.push "page:flag"
                 (Encode.object [ ( "id", Encode.int id ), ( "flag", Encode.string flag ), ( "value", Encode.bool value ) ])
             )
 
         TagsTyped tags ->
-            inOpen (\open -> { open | tags = tags }) model
-
-        TagsSubmitted ->
-            ( { model | problem = "" }
-            , case model.open of
+            case model.open of
                 Just open ->
-                    Channel.push "page:tags" (Encode.object [ ( "id", Encode.int open.id ), ( "tags", Encode.string open.tags ) ])
+                    stay
+                        { model
+                            | tagDrafts = Dict.insert open.id tags model.tagDrafts
+                            , open = Just { open | tagsSaved = False, problem = "" }
+                        }
 
                 Nothing ->
-                    Cmd.none
-            )
+                    stay model
+
+        TagsSubmitted ->
+            case model.open of
+                Just open ->
+                    case ( Dict.get open.id model.tagDrafts, find open.id model ) of
+                        ( tags, Just saved ) ->
+                            ( { model | open = Just { open | problem = "" } }
+                            , Channel.push "page:tags"
+                                (Encode.object
+                                    [ ( "id", Encode.int open.id )
+                                    , ( "tags", Encode.string (Maybe.withDefault (String.join ", " saved.tags) tags) )
+                                    ]
+                                )
+                            )
+
+                        _ ->
+                            stay model
+
+                Nothing ->
+                    stay model
 
         DeleteAsked asked ->
-            inOpen (\open -> { open | asked = asked }) model
+            ( { model | open = Maybe.map (\open -> { open | asked = asked }) model.open }
+            , focus
+                (if asked then
+                    "#keep"
+
+                 else
+                    "#delete"
+                )
+            )
 
         Deleted id ->
-            ( { model | open = Nothing }, Channel.push "page:delete" (Encode.object [ ( "id", Encode.int id ) ]) )
+            ( { model | open = Nothing, big = Nothing }
+            , Cmd.batch [ Channel.push "page:delete" (Encode.object [ ( "id", Encode.int id ) ]), dom "back" [] ]
+            )
 
-        MarkingToggled ->
-            inOpen (\open -> { open | marking = not open.marking, selection = Nothing }) model
+        ProblemClosed ->
+            stay { model | notice = "", open = Maybe.map (\open -> { open | problem = "" }) model.open }
 
-        Picked block number ->
-            inOpen (\open -> { open | selection = Just (pick model.highlights block number open) }) model
+        MarkingToggled fromKeyboard ->
+            case model.open of
+                Just open ->
+                    let
+                        pick =
+                            open.pick
+
+                        cursor =
+                            clamp 0 (Maybe.withDefault 0 (Maybe.map (\t -> Reader.size t - 1) open.text)) open.place.at
+
+                        marking =
+                            not pick.marking
+                    in
+                    ( { model | open = Just { open | pick = { pick | marking = marking, cursor = cursor, chosen = Nothing, brushed = 0 } } }
+                    , if marking && fromKeyboard then
+                        focus ("#s-" ++ String.fromInt cursor)
+
+                      else
+                        Cmd.none
+                    )
+
+                Nothing ->
+                    stay model
+
+        Picked index ->
+            case ( model.open, Maybe.andThen .text model.open ) of
+                ( Just open, Just text_ ) ->
+                    case Reader.item index text_ of
+                        Just one ->
+                            let
+                                pick =
+                                    open.pick
+                            in
+                            ( { model | open = Just { open | pick = { pick | cursor = index, chosen = Just (choose (highlightsOf open.id model.highlights) one pick.chosen) } } }
+                            , dom "clear" [ ( "s", Encode.int index ) ]
+                            )
+
+                        Nothing ->
+                            stay model
+
+                _ ->
+                    stay model
+
+        Moved index ->
+            case model.open of
+                Just open ->
+                    let
+                        pick =
+                            open.pick
+                    in
+                    ( { model | open = Just { open | pick = { pick | cursor = index } } }, focus ("#s-" ++ String.fromInt index) )
+
+                Nothing ->
+                    stay model
 
         NoteTyped note ->
-            inSelection (\selection -> { selection | note = note }) model
+            case ( model.open, Maybe.andThen (.pick >> .chosen) model.open ) of
+                ( Just open, Just chosen ) ->
+                    stay
+                        { model
+                            | remarkDrafts = Dict.insert (draftKey open.id chosen) note model.remarkDrafts
+                            , open = Just { open | problem = "" }
+                        }
+
+                _ ->
+                    stay model
 
         SelectionSaved ->
-            ( { model | problem = "" }, saveSelection model )
+            ( { model | open = Maybe.map (\open -> { open | problem = "" }) model.open }, saveSelection model )
 
         SelectionDropped ->
-            inOpen (\open -> { open | selection = Nothing }) model
+            case ( model.open, Maybe.andThen (.pick >> .chosen) model.open ) of
+                ( Just open, Just chosen ) ->
+                    unpick { model | remarkDrafts = Dict.remove (draftKey open.id chosen) model.remarkDrafts }
+
+                _ ->
+                    stay model
 
         RemoveAsked asked ->
-            inSelection (\selection -> { selection | asked = asked }) model
+            ( changeChosen (\chosen -> { chosen | asked = asked }) model
+            , focus
+                (if asked then
+                    "#keep"
+
+                 else
+                    "#remark"
+                )
+            )
 
         Removed id ->
             let
-                ( next, _ ) =
-                    inOpen (\open -> { open | selection = Nothing }) model
+                ( next, cmd ) =
+                    unpick { model | remarkDrafts = Dict.remove (String.fromInt id) model.remarkDrafts }
             in
-            ( next, Channel.push "highlight:delete" (Encode.object [ ( "id", Encode.int id ) ]) )
+            ( next, Cmd.batch [ cmd, Channel.push "highlight:delete" (Encode.object [ ( "id", Encode.int id ) ]) ] )
 
         SizeChosen size ->
             setPrefs { size = size, width = model.prefs.width } model
@@ -358,7 +450,7 @@ update msg model =
         Export ->
             ( model, Channel.push "export" (Encode.object []) )
 
-        Nothing_ ->
+        Ignored ->
             stay model
 
 
@@ -367,94 +459,131 @@ stay model =
     ( model, Cmd.none )
 
 
-inOpen : (Open -> Open) -> Model -> ( Model, Cmd Msg )
-inOpen change model =
-    stay { model | open = Maybe.map change model.open }
-
-
-inSelection : (Selection -> Selection) -> Model -> ( Model, Cmd Msg )
-inSelection change =
-    inOpen (\open -> { open | selection = Maybe.map change open.selection })
-
-
-setPrefs : Prefs -> Model -> ( Model, Cmd Msg )
-setPrefs prefs model =
-    ( { model | prefs = prefs }
-    , Channel.push "prefs:set" (Encode.object [ ( "size", Encode.string prefs.size ), ( "width", Encode.string prefs.width ) ])
-    )
-
-
-pushProgress : Int -> Int -> Cmd Msg
-pushProgress id progress =
-    Channel.push "page:progress" (Encode.object [ ( "id", Encode.int id ), ( "progress", Encode.int progress ) ])
-
-
-find : Int -> Model -> Maybe Saved
-find id model =
-    List.head (List.filter (\saved -> saved.id == id) model.pages)
-
-
-highlightsOf : Int -> List Highlight -> List Highlight
-highlightsOf id =
-    List.filter (\highlight -> highlight.savedId == id)
-
-
-{-| A click on a marked sentence opens its highlight. Another one in the same block makes the passage longer.
--}
-pick : List Highlight -> Int -> Int -> Open -> Selection
-pick highlights block number open =
-    let
-        here highlight =
-            highlight.block == block && highlight.first <= number && number <= highlight.last
-    in
-    case ( List.filter here (highlightsOf open.id highlights), open.selection ) of
-        ( highlight :: _, _ ) ->
-            Selection block highlight.first highlight.last highlight.note (Just highlight.id) False
-
-        ( [], Just old ) ->
-            if old.block == block && old.existing == Nothing then
-                { old | first = min old.first number, last = max old.last number }
+inOpen : Int -> (Open -> Open) -> Model -> ( Model, Cmd Msg )
+inOpen id change model =
+    case model.open of
+        Just open ->
+            if open.id == id then
+                stay { model | open = Just (change open) }
 
             else
-                Selection block number number "" Nothing False
-
-        ( [], Nothing ) ->
-            Selection block number number "" Nothing False
-
-
-passage : List Article.Block -> Selection -> String
-passage blocks selection =
-    case List.head (List.drop selection.block blocks) of
-        Just block ->
-            let
-                chosen =
-                    Reader.sentences block |> List.drop selection.first |> List.take (selection.last - selection.first + 1)
-            in
-            case ( List.head chosen, List.head (List.reverse chosen) ) of
-                ( Just first, Just last ) ->
-                    String.slice first.start last.end (Reader.plain block)
-
-                _ ->
-                    ""
+                stay model
 
         Nothing ->
-            ""
+            stay model
+
+
+{-| Closes the panel. The keyboard goes back to the sentence it was about.
+-}
+unpick : Model -> ( Model, Cmd Msg )
+unpick model =
+    case model.open of
+        Just open ->
+            let
+                pick =
+                    open.pick
+
+                anchor =
+                    Maybe.map2 (\chosen text_ -> Reader.indexOf chosen.block chosen.anchor text_) pick.chosen open.text
+                        |> Maybe.andThen identity
+                        |> Maybe.withDefault pick.cursor
+            in
+            ( { model | open = Just { open | problem = "", pick = { pick | chosen = Nothing, cursor = anchor } } }
+            , focus ("#s-" ++ String.fromInt anchor)
+            )
+
+        Nothing ->
+            stay model
+
+
+{-| A press on a marked sentence opens its highlight. A second one in the same paragraph takes everything between.
+-}
+choose : List Highlight -> Reader.Item -> Maybe Selection -> Selection
+choose highlights one old =
+    let
+        over first last h =
+            h.block == one.block && h.first <= last && first <= h.last
+
+        fresh =
+            Selection one.block one.number one.number one.number Nothing False
+    in
+    case List.filter (over one.number one.number) highlights of
+        h :: _ ->
+            Selection h.block h.first h.last h.first (Just h.id) False
+
+        [] ->
+            case old of
+                Just chosen ->
+                    let
+                        first =
+                            min chosen.anchor one.number
+
+                        last =
+                            max chosen.anchor one.number
+                    in
+                    if
+                        (chosen.existing == Nothing)
+                            && (chosen.first == chosen.last)
+                            && (chosen.block == one.block)
+                            && (chosen.anchor /= one.number)
+                            && not (List.any (over first last) highlights)
+                    then
+                        { chosen | first = first, last = last }
+
+                    else
+                        fresh
+
+                Nothing ->
+                    fresh
 
 
 saveSelection : Model -> Cmd Msg
 saveSelection model =
     case model.open of
-        Just { id, blocks, selection } ->
-            case ( blocks, selection ) of
+        Just open ->
+            case ( open.text, open.pick.chosen ) of
                 ( Just text_, Just chosen ) ->
+                    let
+                        block =
+                            List.head (List.drop chosen.block text_.blocks)
+
+                        quote =
+                            case block of
+                                Just content ->
+                                    let
+                                        taken =
+                                            Reader.sentences content |> List.drop chosen.first |> List.take (chosen.last - chosen.first + 1)
+                                    in
+                                    case ( List.head taken, List.head (List.reverse taken) ) of
+                                        ( Just first, Just last ) ->
+                                            String.slice first.start last.end (Reader.plain content)
+
+                                        _ ->
+                                            ""
+
+                                Nothing ->
+                                    ""
+
+                        old =
+                            chosen.existing
+                                |> Maybe.andThen (\id -> List.head (List.filter (\h -> h.id == id) model.highlights))
+
+                        note =
+                            case Dict.get (draftKey open.id chosen) model.remarkDrafts of
+                                Just typed ->
+                                    typed
+
+                                Nothing ->
+                                    Maybe.withDefault "" (Maybe.map .note old)
+                    in
                     Channel.push "highlight:save"
                         (Encode.object
-                            [ ( "saved_id", Encode.int id )
+                            [ ( "saved_id", Encode.int open.id )
                             , ( "block", Encode.int chosen.block )
                             , ( "first", Encode.int chosen.first )
                             , ( "last", Encode.int chosen.last )
-                            , ( "quote", Encode.string (passage text_ chosen) )
-                            , ( "note", Encode.string chosen.note )
+                            , ( "quote", Encode.string quote )
+                            , ( "note", Encode.string note )
                             ]
                         )
 
@@ -465,737 +594,267 @@ saveSelection model =
             Cmd.none
 
 
-{-| Scrolls to the passage that was asked for, else to where the reader was.
+setPrefs : Prefs -> Model -> ( Model, Cmd Msg )
+setPrefs prefs model =
+    ( { model | prefs = prefs }
+    , Channel.push "prefs:set" (Encode.object [ ( "size", Encode.string prefs.size ), ( "width", Encode.string prefs.width ) ])
+    )
+
+
+-- From the browser
+
+
+reading : Value -> Model -> ( Model, Cmd Msg )
+reading payload model =
+    let
+        decoder =
+            Decode.map6 (\a b c d e f -> ( Place.Reading a b c d e, f ))
+                (Decode.field "at" Decode.int)
+                (Decode.field "end" Decode.bool)
+                (Decode.field "y" Decode.float)
+                (Decode.field "h" Decode.float)
+                (Decode.field "time" Decode.float)
+                (Decode.field "reset" Decode.bool)
+    in
+    case ( model.open, Maybe.andThen .text model.open, Decode.decodeValue decoder payload ) of
+        ( Just open, Just _, Ok ( measured, True ) ) ->
+            stay { model | open = Just { open | place = Place.reset measured open.place } }
+
+        ( Just open, Just text_, Ok ( measured, False ) ) ->
+            if open.jump /= Nothing then
+                stay { model | open = Just { open | place = Place.look text_ measured open.place } }
+
+            else
+            let
+                ( place, again ) =
+                    Place.scrolled text_ measured open.place
+
+                number =
+                    open.rests + 1
+            in
+            ( { model | open = Just { open | place = place, rests = number } }
+            , Cmd.batch
+                [ after Place.restAfter (Rested open.id number)
+                , case again of
+                    Just wait ->
+                        after wait LookAgain
+
+                    Nothing ->
+                        Cmd.none
+                ]
+            )
+
+        _ ->
+            stay model
+
+
+{-| Esc goes one step back, and at last ends marking.
 -}
-restore : Model -> Cmd Msg
-restore model =
+escape : Model -> ( Model, Cmd Msg )
+escape model =
     case model.open of
         Just open ->
             let
-                toPassage block =
-                    Task.map3
-                        (\view_ element reader -> view_.viewport.y + element.element.y - reader.element.y - 100)
-                        (Dom.getViewportOf "reader")
-                        (Dom.getElement ("b-" ++ String.fromInt block))
-                        (Dom.getElement "reader")
-
-                toProgress =
-                    Dom.getViewportOf "reader"
-                        |> Task.map (\v -> toFloat open.progress / 1000 * (v.scene.height - v.viewport.height))
+                pick =
+                    open.pick
             in
-            Dom.getViewportOf "reader"
-                |> Task.andThen
-                    (\v ->
-                        -- A page that fits on the screen never scrolls: all of it has been seen.
-                        if v.scene.height - v.viewport.height < 1 then
-                            Task.succeed (Scrolled 1000)
+            if model.look then
+                stay { model | look = False }
 
-                        else
-                            Maybe.map toPassage open.target
-                                |> Maybe.withDefault toProgress
-                                |> Task.andThen (\y -> Dom.setViewportOf "reader" 0 y)
-                                |> Task.map (\_ -> Nothing_)
-                    )
-                |> Task.attempt (Result.withDefault Nothing_)
+            else if Maybe.map .asked pick.chosen == Just True then
+                update (RemoveAsked False) model
+
+            else if pick.chosen /= Nothing then
+                -- What was typed is still there when the sentence is pressed again.
+                unpick model
+
+            else if pick.marking then
+                ( { model | open = Just { open | pick = { pick | marking = False } } }, focus ".marker" )
+
+            else if open.asked then
+                update (DeleteAsked False) model
+
+            else
+                stay model
 
         Nothing ->
-            Cmd.none
+            stay model
 
 
 
 -- From the server
 
 
-receive : Event -> Model -> Model
-receive { name, payload } model =
+receive : Event -> Model -> ( Model, Cmd Msg )
+receive ({ name, payload } as event) model =
     let
-        get decoder apply =
-            Decode.decodeValue decoder payload |> Result.map apply |> Result.withDefault model
-
         sent field decoder =
             Decode.decodeValue (Decode.at [ "connection:sent", field ] decoder) payload
+
+        get decoder apply =
+            case Decode.decodeValue decoder payload of
+                Ok value ->
+                    apply value
+
+                Err _ ->
+                    stay model
+
+        problem =
+            message payload
     in
     case name of
-        "connection:joined" ->
-            get
-                (Decode.map3 (\a b c -> ( a, b, c ))
-                    (Decode.field "pages" (Decode.list savedDecoder))
-                    (Decode.field "highlights" (Decode.list highlightDecoder))
-                    (Decode.field "prefs" prefsDecoder)
-                )
-                (\( pages, highlights, prefs ) ->
-                    closeGone (dropGoneTag { model | pages = pages, highlights = highlights, prefs = prefs, saving = False })
-                )
+        "dom:reading" ->
+            reading payload model
 
-        "page:saved" ->
-            get savedDecoder (\new -> dropGoneTag { model | pages = Records.put new model.pages })
+        "dom:popped" ->
+            get routeDecoder (\route -> popped route model)
 
-        "page:deleted" ->
-            get (Decode.field "id" Decode.int)
-                (\id ->
-                    { model
-                        | pages = Records.drop id model.pages
-                        , highlights = List.filter (\h -> h.savedId /= id) model.highlights
-                        , results = Maybe.map (dropResult id) model.results
-                    }
-                        |> dropGoneTag
-                        |> closeGone
-                )
+        "dom:over" ->
+            get (Decode.field "over" Decode.bool) (\over -> stay { model | over = over })
 
-        "highlight:saved" ->
-            get highlightDecoder (\new -> { model | highlights = Records.put new model.highlights })
-
-        "highlight:deleted" ->
-            get (Decode.field "id" Decode.int) (\id -> { model | highlights = Records.drop id model.highlights })
-
-        "prefs:saved" ->
-            get prefsDecoder (\prefs -> { model | prefs = prefs })
-
-        "page:save:ok" ->
-            { model | saving = False, address = "" }
-
-        "page:save:error" ->
-            { model | saving = False, problem = message payload, pasting = True }
-
-        "page:paste:ok" ->
-            if sent "text" Decode.string == Ok model.body then
-                { model | title = "", body = "", pasting = False }
-
-            else
-                model
+        "dom:escape" ->
+            escape model
 
         "page:open:ok" ->
             get (Decode.map2 Tuple.pair (Decode.field "id" Decode.int) (Decode.field "blocks" Article.decoder))
-                (\( id, blocks ) ->
-                    { model
-                        | open =
-                            Maybe.map
-                                (\open ->
-                                    if open.id == id then
-                                        { open | blocks = Just blocks }
+                (\( id, blocks ) -> textCame id (Reader.text blocks) model)
 
-                                    else
-                                        open
-                                )
-                                model.open
-                    }
-                )
+        "page:open:error" ->
+            stay { model | open = Nothing, notice = problem }
 
-        "highlight:save:ok" ->
-            { model | open = Maybe.map (\open -> { open | selection = Nothing }) model.open }
+        "export:ok" ->
+            get (Decode.field "text" Decode.string)
+                (\file -> ( model, File.Download.string "page-larder.md" "text/markdown" file ))
 
         "search:ok" ->
             case sent "query" Decode.string of
                 Ok query ->
-                    get
-                        (Decode.map2 (Found query) (Decode.field "total" Decode.int) (Decode.field "results" (Decode.list resultDecoder)))
-                        (\found -> { model | results = Just found })
+                    -- Who has gone on to another screen is not taken back to the results.
+                    if model.open /= Nothing || model.tab /= Library then
+                        stay model
+
+                    else
+                    get (foundDecoder query)
+                        (\found ->
+                            ( { model | results = Just found, searchProblem = "" }
+                            , if Maybe.map .query model.results == Just query then
+                                Cmd.none
+
+                              else
+                                step [ ( "view", Encode.string "library" ), ( "q", Encode.string query ) ] "/?q="
+                            )
+                        )
 
                 Err _ ->
-                    model
+                    stay model
 
-        "search:error" ->
-            { model | results = Nothing, problem = message payload }
+        "highlight:save:ok" ->
+            case ( model.open, Maybe.andThen (.pick >> .chosen) model.open, Decode.decodeValue (Decode.field "id" Decode.int) payload ) of
+                ( Just open, Just chosen, Ok id ) ->
+                    let
+                        ( next, cmd ) =
+                            unpick { model | remarkDrafts = Dict.remove (draftKey open.id chosen) model.remarkDrafts }
 
-        "page:progress:error" ->
-            model
+                        brush pick =
+                            { pick
+                                | brushed =
+                                    if chosen.existing == Nothing then
+                                        id
+
+                                    else
+                                        0
+                            }
+                    in
+                    ( { next | open = Maybe.map (\o -> { o | pick = brush o.pick }) next.open }, cmd )
+
+                _ ->
+                    stay model
 
         _ ->
-            if String.endsWith ":error" name then
-                { model | problem = message payload }
+            let
+                next =
+                    settle (changed event model)
+            in
+            ( next
+            , Cmd.batch
+                [ -- The line that leads back to the address belongs there also without a scroll.
+                  if name == "page:save:error" then
+                    dom "gone" []
 
-            else
-                model
+                  else
+                    Cmd.none
+                , if next.pasting && not model.pasting then
+                    dom "paste" []
 
-
-dropResult : Int -> Found -> Found
-dropResult id found =
-    let
-        kept =
-            Records.drop id found.results
-    in
-    { found | results = kept, total = found.total - (List.length found.results - List.length kept) }
-
-
-{-| A tag that no page has any more can't stay chosen: there would be no button to leave it.
--}
-dropGoneTag : Model -> Model
-dropGoneTag model =
-    if List.any (\saved -> List.member model.tag saved.tags) model.pages then
-        model
-
-    else
-        { model | tag = "" }
-
-
-closeGone : Model -> Model
-closeGone model =
-    case model.open of
-        Just open ->
-            if find open.id model == Nothing then
-                { model | open = Nothing }
-
-            else
-                model
-
-        Nothing ->
-            model
-
-
-savedDecoder : Decoder Saved
-savedDecoder =
-    Decode.succeed Saved
-        |> with "id" Decode.int
-        |> with "url" Decode.string
-        |> with "title" Decode.string
-        |> with "site" Decode.string
-        |> with "published" Decode.string
-        |> with "words" Decode.int
-        |> with "progress" Decode.int
-        |> with "read" Decode.bool
-        |> with "favourite" Decode.bool
-        |> with "archived" Decode.bool
-        |> with "tags" (Decode.list Decode.string)
-        |> with "saved_on" Decode.string
-
-
-highlightDecoder : Decoder Highlight
-highlightDecoder =
-    Decode.succeed Highlight
-        |> with "id" Decode.int
-        |> with "saved_id" Decode.int
-        |> with "block" Decode.int
-        |> with "first" Decode.int
-        |> with "last" Decode.int
-        |> with "quote" Decode.string
-        |> with "note" Decode.string
-
-
-prefsDecoder : Decoder Prefs
-prefsDecoder =
-    Decode.map2 Prefs (Decode.field "size" Decode.string) (Decode.field "width" Decode.string)
-
-
-resultDecoder : Decoder Result_
-resultDecoder =
-    let
-        parts =
-            Decode.list (Decode.map2 Part (Decode.field "text" Decode.string) (Decode.field "found" Decode.bool))
-    in
-    Decode.map3 Result_
-        (Decode.field "id" Decode.int)
-        (Decode.field "title" parts)
-        (Decode.field "sentences" (Decode.list (Decode.map2 Tuple.pair (Decode.field "block" Decode.int) (Decode.field "parts" parts))))
-
+                  else
+                    Cmd.none
+                ]
+            )
 
 
 -- The page
 
 
-view : Model -> Html Msg
-view model =
-    case Maybe.andThen (\open -> Maybe.map (Tuple.pair open) (find open.id model)) model.open of
-        Just ( open, saved ) ->
-            viewReader model open saved
-
-        Nothing ->
-            main_ [ class "layout" ]
-                [ header [ class "top" ]
-                    [ h1 [] [ text "page-larder" ]
-                    , nav [ class "tabs" ]
-                        [ toggle (model.tab == Library) (Show Library) "Library"
-                        , toggle (model.tab == Highlights) (Show Highlights) "Highlights"
-                        ]
-                    ]
-                , Parts.problem model.problem
-                , if model.tab == Library then
-                    viewLibrary model
-
-                  else
-                    viewHighlights model
-                ]
-
-
-toggle : Bool -> Msg -> String -> Html Msg
-toggle on_ msg label =
-    button
-        [ type_ "button"
-        , class "toggle"
-        , attribute "aria-pressed"
-            (if on_ then
-                "true"
-
-             else
-                "false"
-            )
-        , onClick msg
-        ]
-        [ text label ]
-
-
-link : Msg -> List (Html.Attribute Msg) -> List (Html Msg) -> Html Msg
-link msg attributes =
-    a (href "#" :: preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes)
-
-
-viewLibrary : Model -> Html Msg
-viewLibrary model =
-    div [ class "stack" ]
-        [ section [ class "save" ]
-            [ form [ class "line", onSubmit AddressSubmitted ]
-                [ Parts.field [ Attr.placeholder "https://…", attribute "inputmode" "url" ]
-                    { id = "address", label = "Web address", value = model.address, onInput = AddressTyped }
-                , button [ disabled model.saving ]
-                    [ text
-                        (if model.saving then
-                            "Saving…"
-
-                         else
-                            "Save page"
-                        )
-                    ]
-                ]
-            , button [ type_ "button", class "quiet", onClick PasteToggled ]
-                [ text
-                    (if model.pasting then
-                        "Close pasting"
-
-                     else
-                        "Paste a text instead"
-                    )
-                ]
-            , if model.pasting then
-                form [ class "stack", onSubmit PasteSubmitted ]
-                    [ Parts.field [] { id = "title", label = "Title", value = model.title, onInput = TitleTyped }
-                    , Parts.longField [ Attr.rows 8 ] { id = "body", label = "Text", value = model.body, onInput = BodyTyped }
-                    , button [] [ text "Save text" ]
-                    ]
-
-              else
-                text ""
-            ]
-        , if List.isEmpty model.pages then
-            p [ class "muted" ] [ text "Your larder is empty. Save a page by its address, or paste a text." ]
-
-          else
-            form [ class "line", onSubmit SearchSubmitted ]
-                [ Parts.field [] { id = "query", label = "Search your pages", value = model.query, onInput = QueryTyped }
-                , button [] [ text "Search" ]
-                ]
-        , case model.results of
-            Just found ->
-                viewResults found
-
-            Nothing ->
-                viewShelf model
-        ]
-
-
-viewShelf : Model -> Html Msg
-viewShelf model =
+view : Bool -> Model -> Html Msg
+view lost model =
     let
-        onShelf saved =
-            case model.shelf of
-                All ->
-                    not saved.archived
-
-                Unread ->
-                    not saved.archived && not saved.read
-
-                Favourites ->
-                    saved.favourite
-
-                Archive ->
-                    saved.archived
-
-        tags =
-            model.pages |> List.concatMap .tags |> List.sort |> unique
-
-        shown =
-            model.pages
-                |> List.filter (\saved -> onShelf saved && (model.tag == "" || List.member model.tag saved.tags))
-                |> List.sortBy (\saved -> negate saved.id)
-
-        shelf which label =
-            toggle (model.shelf == which) (ShelfChosen which) label
-    in
-    if List.isEmpty model.pages then
-        text ""
-
-    else
-        div [ class "stack" ]
-            [ div [ class "actions" ] [ shelf All "All", shelf Unread "Unread", shelf Favourites "Favourites", shelf Archive "Archive" ]
-            , if List.isEmpty tags then
-                text ""
-
-              else
-                div [ class "actions tags" ]
-                    (toggle (model.tag == "") (TagChosen "") "Every tag"
-                        :: List.map (\tag -> toggle (model.tag == tag) (TagChosen tag) ("#" ++ tag)) tags
-                    )
-            , if List.isEmpty shown then
-                p [ class "muted" ] [ text "Nothing here." ]
-
-              else
-                ul [ class "pages" ] (List.map viewItem shown)
-            , div [ class "actions" ] [ button [ type_ "button", class "quiet", onClick Export ] [ text "Download everything (Markdown)" ] ]
-            ]
-
-
-unique : List String -> List String
-unique sorted =
-    case sorted of
-        a :: b :: rest ->
-            if a == b then
-                unique (b :: rest)
-
-            else
-                a :: unique (b :: rest)
-
-        _ ->
-            sorted
-
-
-minutes : Saved -> String
-minutes saved =
-    String.fromInt (max 1 ((saved.words + 229) // 230)) ++ " min read"
-
-
-percent : Int -> String
-percent progress =
-    String.fromInt (progress // 10) ++ "%"
-
-
-facts : Saved -> String
-facts saved =
-    [ saved.site
-    , if saved.published == "" then
-        "saved " ++ saved.savedOn
-
-      else
-        saved.published
-    , minutes saved
-    ]
-        |> String.join " · "
-
-
-viewItem : Saved -> Html Msg
-viewItem saved =
-    li []
-        [ h2 [] [ link (Opened saved.id Nothing) [] [ text saved.title ] ]
-        , p [ class "muted small" ] [ text (facts saved) ]
-        , if saved.progress > 0 then
-            div [ class "progress" ]
-                [ span [ class "track" ] [ span [ Attr.style "width" (percent saved.progress) ] [] ]
-                , span [ class "muted small" ] [ text (percent saved.progress ++ " read") ]
-                ]
-
-          else
-            text ""
-        , div [ class "actions" ]
-            (flags saved
-                ++ List.map (\tag -> span [ class "tag" ] [ text ("#" ++ tag) ]) saved.tags
-            )
-        ]
-
-
-flags : Saved -> List (Html Msg)
-flags saved =
-    let
-        flag name value label =
-            button [ type_ "button", class "quiet small", onClick (Flagged saved.id name value) ] [ text label ]
-    in
-    [ flag "read"
-        (not saved.read)
-        (if saved.read then
-            "✓ Read"
-
-         else
-            "Mark as read"
-        )
-    , flag "favourite"
-        (not saved.favourite)
-        (if saved.favourite then
-            "★ Favourite"
-
-         else
-            "☆ Favourite"
-        )
-    , flag "archived"
-        (not saved.archived)
-        (if saved.archived then
-            "Unarchive"
-
-         else
-            "Archive it"
-        )
-    ]
-
-
-viewParts : List Part -> List (Html msg)
-viewParts =
-    List.map
-        (\part ->
-            if part.found then
-                mark [] [ text part.text ]
-
-            else
-                text part.text
-        )
-
-
-viewResults : Found -> Html Msg
-viewResults { query, total, results } =
-    div [ class "stack" ]
-        [ div [ class "actions" ]
-            [ p [] [ text (Numbers.count total ++ " found for “" ++ query ++ "”") ]
-            , button [ type_ "button", class "quiet", onClick SearchCleared ] [ text "Clear search" ]
-            ]
-        , if total > List.length results then
-            p [ class "muted" ]
-                [ text ("Only the newest " ++ Numbers.count (List.length results) ++ " are shown. Add a word to narrow the search.") ]
-
-          else
-            text ""
-        , ul [ class "pages" ]
-            (List.map
-                (\result ->
-                    li []
-                        (h2 [] [ link (Opened result.id Nothing) [] (viewParts result.title) ]
-                            :: List.map
-                                (\( block, parts ) -> p [] [ link (Opened result.id (Just block)) [ class "found" ] (viewParts parts) ])
-                                result.sentences
-                        )
-                )
-                results
-            )
-        ]
-
-
-viewHighlights : Model -> Html Msg
-viewHighlights model =
-    let
-        group saved =
-            case highlightsOf saved.id model.highlights of
-                [] ->
-                    Nothing
-
-                found ->
-                    Just
-                        (section [ class "stack" ]
-                            (h2 [] [ text saved.title ]
-                                :: List.map
-                                    (\h ->
-                                        div [ class "highlight" ]
-                                            [ blockquote [] [ text h.quote ]
-                                            , if h.note == "" then
-                                                text ""
-
-                                              else
-                                                p [] [ text h.note ]
-                                            , link (Opened saved.id (Just h.block)) [ class "small" ] [ text "Go to passage" ]
-                                            ]
-                                    )
-                                    (List.sortBy (\h -> h.block * 10000 + h.first) found)
-                            )
-                        )
-
-        groups =
-            model.pages |> List.sortBy (\saved -> negate saved.id) |> List.filterMap group
-    in
-    div [ class "stack" ]
-        (if List.isEmpty groups then
-            [ p [ class "muted" ] [ text "No highlights yet. Open a page and choose “Mark passages”." ] ]
-
-         else
-            groups
-        )
-
-
-scrolled : Decoder Msg
-scrolled =
-    Decode.map3
-        (\top height visible ->
-            if height - visible < 1 then
-                Scrolled 1000
-
-            else
-                Scrolled (clamp 0 1000 (round (1000 * top / (height - visible))))
-        )
-        (Decode.at [ "target", "scrollTop" ] Decode.float)
-        (Decode.at [ "target", "scrollHeight" ] Decode.float)
-        (Decode.at [ "target", "clientHeight" ] Decode.float)
-
-
-viewReader : Model -> Open -> Saved -> Html Msg
-viewReader model open saved =
-    let
-        mine =
-            highlightsOf saved.id model.highlights
-
-        within block number h =
-            h.block == block && h.first <= number && number <= h.last
-
-        options =
-            { marking = open.marking
-            , marked = \block number -> List.any (within block number) mine
-            , chosen =
-                \block number ->
-                    case open.selection of
-                        Just s ->
-                            s.block == block && s.first <= number && number <= s.last
-
-                        Nothing ->
-                            False
-            , pick = Picked
-            , remarks =
-                \block -> mine |> List.filter (\h -> h.block == block && h.note /= "") |> List.map .note
-            }
-    in
-    div [ class "reader", id "reader", on "scroll" scrolled ]
-        [ div [ class "bar-top" ]
-            [ button [ type_ "button", class "quiet", onClick Closed ] [ text "Back to the list" ]
-            , span [ class "muted small" ] [ text (percent open.progress ++ " · " ++ minutes saved) ]
-            , toggle open.marking
-                MarkingToggled
-                (if open.marking then
-                    "Done marking"
+        line =
+            div [ class "connection", attribute "role" "status" ]
+                (if lost then
+                    [ lostNotice " Trying again by itself. What you typed is still here." ]
 
                  else
-                    "Mark passages"
+                    []
                 )
-            ]
-        , if open.peeking == Nothing then
-            text ""
 
-          else
-            div [ class "peeking" ]
-                [ span [ class "muted small" ] [ text "You jumped to a passage. Your reading place is kept." ]
-                , button [ type_ "button", class "quiet small", onClick ReadOn ] [ text "Read on from here" ]
-                ]
-        , article [ class ("text size-" ++ model.prefs.size ++ " width-" ++ model.prefs.width) ]
-            ([ h1 [] [ text saved.title ]
-             , p [ class "muted small" ]
-                (text (facts saved)
-                    :: (if saved.url == "" then
-                            []
+        reader =
+            model.open
+                |> Maybe.andThen
+                    (\open ->
+                        if open.text == Nothing && not open.slow then
+                            Nothing
 
                         else
-                            [ text " · ", a [ href saved.url, Attr.target "_blank", Attr.rel "noopener noreferrer" ] [ text "Original" ] ]
-                       )
-                )
-             , div [ class "settings" ]
-                [ Parts.choice
-                    { id = "size"
-                    , label = "Text size"
-                    , value = model.prefs.size
-                    , options = [ ( "small", "Small" ), ( "medium", "Medium" ), ( "large", "Large" ) ]
-                    , onInput = SizeChosen
-                    }
-                , Parts.choice
-                    { id = "width"
-                    , label = "Width"
-                    , value = model.prefs.width
-                    , options = [ ( "narrow", "Narrow" ), ( "medium", "Medium" ), ( "wide", "Wide" ) ]
-                    , onInput = WidthChosen
-                    }
-                ]
-             , if open.marking then
-                p [ class "hint" ] [ text "Choose a sentence. Choose another in the same paragraph to take everything between." ]
+                            Maybe.map (Tuple.pair open) (find open.id model)
+                    )
 
-               else
-                text ""
-             ]
-                ++ (case open.blocks of
-                        Just blocks ->
-                            Reader.view options blocks
+        ( key, screen ) =
+            case reader of
+                Just ( open, saved ) ->
+                    ( "reader-" ++ String.fromInt saved.id, ReaderPage.view line model open saved )
 
-                        Nothing ->
-                            [ p [ class "muted" ] [ text "Opening…" ] ]
-                   )
-            )
-        , footer [ class "after" ]
-            [ div [ class "actions" ] (flags saved)
-            , form [ class "line", onSubmit TagsSubmitted ]
-                [ Parts.field [] { id = "tags", label = "Tags, separated by commas", value = open.tags, onInput = TagsTyped }
-                , button [] [ text "Save tags" ]
-                ]
-            , p [ class "muted small" ] [ text (String.join " " (List.map (\t -> "#" ++ t) saved.tags)) ]
-            , Parts.confirm
-                { asked = open.asked
-                , label = "Delete page"
-                , question = "Delete this page and its highlights?"
-                , yes = "Delete"
-                , onAsk = DeleteAsked True
-                , onYes = Deleted saved.id
-                , onNo = DeleteAsked False
-                }
-            ]
-        , div [ class "dock" ]
-            [ Parts.problem model.problem
-            , case ( open.selection, open.blocks ) of
-                ( Just selection, Just blocks ) ->
-                    form [ class "stack selection", onSubmit SelectionSaved ]
-                        [ blockquote [] [ text (passage blocks selection) ]
-                        , Parts.longField [ Attr.rows 2 ] { id = "note", label = "Remark", value = selection.note, onInput = NoteTyped }
-                        , div [ class "actions" ]
-                            [ button [] [ text "Save highlight" ]
-                            , button [ type_ "button", class "quiet", onClick SelectionDropped ] [ text "Cancel" ]
-                            , case selection.existing of
-                                Just id ->
-                                    Parts.confirm
-                                        { asked = selection.asked
-                                        , label = "Remove highlight"
-                                        , question = "Remove it?"
-                                        , yes = "Remove"
-                                        , onAsk = RemoveAsked True
-                                        , onYes = Removed id
-                                        , onNo = RemoveAsked False
-                                        }
+                Nothing ->
+                    case model.tab of
+                        Library ->
+                            ( "library", Library.library line model )
 
-                                Nothing ->
-                                    text ""
-                            ]
-                        ]
-
-                _ ->
-                    text ""
-            ]
-        ]
+                        Highlights ->
+                            ( "highlights", Library.highlights line model )
+    in
+    -- Keyed, so that another screen is made anew: motion.js looks for that.
+    Keyed.node "div" [] [ ( key, screen ) ]
 
 
+lostNotice : String -> Html msg
+lostNotice more =
+    p [ class "notice notice-lost" ] [ strong [] [ text "Connection lost." ], text more ]
 
 
-{-| Everything the server sends: answers to `Channel.push`, changes from `App.Changes`, and "connection:joined" with
-what `join/3` of the channel returned, when the page starts and after every reconnect.
+{-| Everything the server sends: answers to `Channel.push`, changes from `App.Changes`, "connection:joined" with what
+`join/3` of the channel returned, when the page starts and after every reconnect, and "dom:…" from reading.js.
 -}
 received : Event -> Msg
 received =
     Received
 
 
-{-| Opens a page, at the block of a passage if one is named.
+{-| Opens a page, at a passage if one is named.
 -}
-opened : Int -> Maybe Int -> Msg
+opened : Int -> Maybe Jump -> Msg
 opened =
     Opened
 
 
 init : Value -> ( Model, Cmd Msg )
 init payload =
-    ( receive { name = "connection:joined", payload = payload } empty, Cmd.none )
-
-
-{-| Why something was refused, from the payload of an event "<name>:error".
--}
-message : Value -> String
-message payload =
-    Decode.decodeValue (Decode.field "message" Decode.string) payload
-        |> Result.withDefault "Something went wrong."
-
-
-{-| The next field of a record, in the order of its type.
--}
-with : String -> Decoder a -> Decoder (a -> b) -> Decoder b
-with name decoder =
-    Decode.map2 (|>) (Decode.field name decoder)
+    ( settle (changed { name = "connection:joined", payload = payload } empty), Cmd.none )

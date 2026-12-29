@@ -18,19 +18,27 @@ defmodule App.Accounts.User do
     user
     |> cast(attrs, [:email, :password])
     |> update_change(:email, &normal_email/1)
-    |> validate_required(:email, message: "Enter an email address, like you@example.com.")
-    |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+$/,
-      message: "Enter an email address, like you@example.com."
+    |> validate_required(:email,
+      message: "Enter a full email address. For example ada@home.example."
     )
-    |> validate_length(:email, max: 254, message: "This email address is too long.")
-    |> validate_required(:password, message: "Choose a password of 10 to 200 characters.")
+    |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+$/,
+      message: "Enter a full email address. For example ada@home.example."
+    )
+    |> validate_length(:email,
+      max: 254,
+      message: "That email address is too long. It can have 254 characters."
+    )
+    |> validate_required(:password, message: "The password needs 10 to 200 characters.")
     |> validate_length(:password,
       min: 10,
       max: 200,
       count: :codepoints,
-      message: "Choose a password of 10 to 200 characters."
+      message: "The password needs 10 to 200 characters."
     )
-    |> unique_constraint(:email, message: "There is already an account with this email address.")
+    |> unique_constraint(:email,
+      message:
+        "There is an account with this email address already. Log in instead, or use another address."
+    )
     |> unique_constraint(:role)
   end
 

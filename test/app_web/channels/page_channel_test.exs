@@ -136,7 +136,7 @@ defmodule AppWeb.PageChannelTest do
 
     ref = push(socket, "search", %{"query" => String.duplicate("a ", 251)})
     assert_reply ref, :error, %{message: message}
-    assert message =~ "too long"
+    assert message =~ "more than 500 characters"
   end
 
   test "a remark or tags that are too long are refused, not cut", %{me: me} do
@@ -154,7 +154,7 @@ defmodule AppWeb.PageChannelTest do
 
     ref = push(socket, "highlight:save", mark)
     assert_reply ref, :error, %{message: message}
-    assert message =~ "too long"
+    assert message =~ "up to 5,000 characters"
     assert [] = App.Highlight.list(me)
 
     ref = push(socket, "highlight:save", %{mark | "note" => String.duplicate("x", 5000)})

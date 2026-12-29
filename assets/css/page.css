@@ -1,207 +1,65 @@
-/* A pantry shelf: cream paper, jam-red accent, a serif for reading. */
-:root {
-  --paper: light-dark(#f7f1e6, #1a1613);
-  --surface: light-dark(#fffcf5, #25201b);
-  --ink: light-dark(#2b221b, #ece3d4);
-  --muted: light-dark(#6d5f51, #b0a291);
-  --line: light-dark(#dfd2bd, #40372e);
-  --accent: light-dark(#8e2f45, #f0a3b3);
-  --on-accent: light-dark(#fffaf2, #3a0f1a);
-  --danger: light-dark(#a8361c, #ffa08a);
-  --good: light-dark(#44682c, #b1d392);
-  --font: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
-  --mark: light-dark(#f8e08e, #6b5416);
-  --width: 44rem;
-  --radius: 0.4rem;
+@import "./design/app.css";
+
+/* What the program needs beside the design. */
+
+/* The line for a lost connection is inside an element that stays, so that screen readers hear it. */
+.connection { display: contents; }
+.connection .notice { margin-top: 12px; }
+.library > .connection > .notice { position: sticky; top: 12px; z-index: 5; }
+.connection .notice-lost { justify-content: flex-start; }
+.bar .connection .notice { border-radius: 0; margin-top: 0; padding-inline: max(var(--side), calc((100% - var(--wide)) / 2 + var(--side))); }
+.top + .connection + main > .tools:first-child, .top + .connection:not(:empty) + .notice + main > .tools:first-child { border-top: 0; }
+.bar:has(.connection .notice, .notice-refused) + .read .look { top: 140px; }
+
+/* The account bar, see app.js. */
+.account[hidden] { display: none; }
+.account form { display: contents; }
+.account button { min-height: 44px; min-width: 44px; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; white-space: nowrap; }
+.account-mail { min-width: 0; overflow-wrap: anywhere; }
+
+/* The sentence stays under its label when the title beside it is tall. */
+@media (min-width: 761px) { .stopped { grid-template-rows: auto 1fr; } }
+
+/* A button among words. */
+.kept { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.again { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.original { color: var(--ink); }
+.count { margin-left: .35em; font-size: var(--t-small); font-variant-numeric: tabular-nums; opacity: .8; }
+
+/* Real data: long words, long names, many tags. */
+.stopped-title, .stopped-facts p, .page-title, .page-facts, .head-title, .text, .quote-text, .remark, .lens, .page-place, .panel-quote, .begin-how, .refused { overflow-wrap: anywhere; }
+.stopped-facts, .stopped-facts > * { min-width: 0; }
+.page > *, .quote > *, .group { min-width: 0; }
+.page-facts > span { min-width: 0; }
+.tags { min-width: 0; }
+.text pre { white-space: pre; overflow-wrap: normal; }
+/* Lines that a page or a pasted text breaks itself. */
+.text p, .text li, .text blockquote { white-space: pre-line; }
+.text .s:focus-visible { outline-offset: 1px; }
+
+@media (max-width: 760px) {
+  /* "Back" to the eye, and still "Back to Library" to a screen reader. */
+  .back-to { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .account-mail { max-width: 70%; }
+  .top .account-trying .account-mail { max-width: none; }
+  .original { display: inline-block; padding: 11px 0; margin: -11px 0; }
 }
 
-.stack,
-.save,
-.after {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-m);
+/* The bar stays on top, so reaching into it by keyboard must not scroll the text: what takes the focus there is
+   in sight already, also inside the room that is kept free for the bar. */
+.bar :is(a, button, input, textarea) { scroll-margin-top: -72px; }
+
+/* A short sentence leaves the block lower than the facts beside it, whose button must not touch the line below. */
+@media (min-width: 761px) { .stopped-facts { padding-bottom: 28px; } }
+/* With nothing after it, nothing fades out: the sentence itself is read whole. */
+.lens.is-alone { max-height: none; padding-bottom: 14px; -webkit-mask: none; mask: none; }
+
+/* The first label of a form has nothing above it: what stands there is not seen. */
+.door-form > input[type="hidden"] + label, .door-form > .sr + label { margin-top: 0; }
+
+@media (max-width: 760px) {
+  /* The four shelves and their numbers fit beside each other. */
+  .sort .shelves button { padding: 0 8px; }
+  .sort .shelves button:first-child[aria-pressed="false"] { margin-left: -8px; }
+  .shelves .count { margin-left: .2em; }
 }
-
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-m);
-  align-items: end;
-  justify-content: space-between;
-  padding-bottom: var(--space-s);
-  border-bottom: 3px double var(--line);
-}
-
-h1 { font-style: italic; }
-.tabs { display: flex; gap: var(--space-s); }
-.small { font-size: var(--text-small); }
-
-button.toggle {
-  border-color: var(--line);
-  background: none;
-  color: var(--ink);
-}
-
-button.toggle[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-button.quiet.small { padding-inline: var(--space-s); }
-
-.save {
-  padding: var(--space-m);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  justify-items: stretch;
-}
-
-.save > .quiet { justify-self: start; padding-inline: 0; text-decoration: underline; }
-
-.line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-s);
-  align-items: end;
-}
-
-.pages {
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.pages li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xs);
-  padding-block: var(--space-m);
-  border-bottom: 1px solid var(--line);
-}
-
-.pages h2 a { color: var(--ink); text-decoration: none; }
-.pages h2 a:hover { color: var(--accent); text-decoration: underline; }
-.found { color: inherit; text-decoration-color: var(--line); }
-mark { background: var(--mark); color: inherit; }
-.tag { color: var(--accent); font-size: var(--text-small); }
-
-.progress { display: flex; gap: var(--space-s); align-items: center; }
-.track { width: 8rem; height: 0.3rem; background: var(--line); }
-.track span { display: block; height: 100%; background: var(--accent); }
-
-.highlight {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xs);
-}
-
-blockquote { border-inline-start-color: var(--accent); }
-
-/* The calm view covers the screen and scrolls by itself, so that the place can be kept. */
-.reader {
-  position: fixed;
-  inset: 0;
-  overflow-y: auto;
-  background: var(--paper);
-  display: flex;
-  flex-direction: column;
-}
-
-.reader > * { flex: none; }
-
-.bar-top {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-s);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-s) var(--space-m);
-  border-bottom: 1px solid var(--line);
-  background: var(--paper);
-}
-
-.peeking {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-s);
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-xs) var(--space-m);
-  border-bottom: 1px solid var(--line);
-}
-
-.text,
-.after {
-  width: 100%;
-  margin-inline: auto;
-  padding: var(--space-l) var(--space-m);
-}
-
-.text {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-m);
-  align-content: start;
-  line-height: 1.7;
-}
-
-.text ul,
-.text ol { padding-inline-start: 1.5rem; }
-.text p,
-.text li,
-.text blockquote { white-space: pre-line; }
-.size-small { font-size: 1rem; }
-.size-medium { font-size: 1.175rem; }
-.size-large { font-size: 1.4rem; }
-.width-narrow { max-width: 32rem; }
-.width-medium { max-width: 42rem; }
-.width-wide { max-width: 56rem; }
-
-.settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-m);
-  padding-block: var(--space-s);
-  border-block: 1px solid var(--line);
-  font-size: var(--text-small);
-}
-
-.hint { color: var(--accent); font-style: italic; }
-.sentence { color: inherit; text-decoration: underline dotted var(--muted); text-underline-offset: 0.3em; }
-.sentence.marked { background: var(--mark); }
-.sentence.chosen { background: var(--mark); outline: 2px solid var(--accent); }
-
-.remark {
-  margin-block: var(--space-xs);
-  padding-inline-start: var(--space-m);
-  border-inline-start: 3px solid var(--mark);
-  color: var(--muted);
-  font-size: var(--text-small);
-  font-style: italic;
-}
-
-.after { max-width: var(--width); border-top: 3px double var(--line); }
-
-.dock {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-}
-
-.selection {
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: var(--space-m) max(var(--space-m), calc(50% - 21rem));
-  gap: var(--space-s);
-  border-top: 2px solid var(--accent);
-  background: var(--surface);
-}
-
-.selection blockquote { max-height: 5rem; overflow-y: auto; }
-.dock > .problem { padding: var(--space-s) var(--space-m); background: var(--surface); }
