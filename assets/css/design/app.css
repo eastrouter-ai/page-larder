@@ -332,9 +332,9 @@ html:has(.reader) { scroll-padding-top: 72px; } /* Space and Page Down leave out
   .notice { flex-direction: column; align-items: flex-start; gap: 0; } .notice-lost { gap: 2px; } .bar .notice { padding-block: 10px 4px; } .bar .notice-lost { padding-block: 10px; }
   .read { --size: 19px; padding-top: 64px; } [data-size="s"] .read { --size: 17px; } [data-size="l"] .read { --size: 23px; } [data-width="s"] .read { padding-inline: 44px; } [data-width="l"] .read { padding-inline: 12px; }
   .head { padding-bottom: 24px; } .head-title.is-long { font-size: 25px; }
-  .panel { padding-top: 12px; } .panel-quote { -webkit-line-clamp: 1; } .panel textarea { min-height: 62px; } .panel .link-trouble { margin-left: 0; } .highlights .account-below { border-top: 0; margin-top: 0; } .jump.is-away { gap: 0 12px; font-size: 15px; } .jump:not(.is-away) { align-items: flex-end; gap: 0 12px; padding-block: 10px 0; font-size: 15px; } .jump:not(.is-away) > span { flex: 1 1 0; min-width: 0; white-space: nowrap; } .jump-kept { margin-left: 0; display: block; } .hit.is-code { white-space: normal; }
-  .stopped { grid-template-rows: none; } .jump:has(.is-start) { flex-wrap: wrap; } .jump.is-away:has(.is-start) { padding-top: 4px; }
+  .panel { padding-top: 12px; } .panel-quote { -webkit-line-clamp: 1; } .panel textarea { min-height: 62px; } .panel .link-trouble { margin-left: 0; } .highlights .account-below { border-top: 0; margin-top: 0; } /* The words about the place and "Read on from here" share a line where both fit; if not, the button goes below. What was jumped to always has the first line. */
+  .jump { flex-wrap: wrap; gap: 0 12px; font-size: 15px; } .jump-kept { margin-left: 0; } .jump:not(.is-away) { padding-top: 10px; } .jump:not(.is-away) > span { display: contents; } .jump:not(.is-away) > span::after { content: ""; order: 1; flex: 0 0 100%; } .jump:not(.is-away) .jump-kept { order: 2; } .jump:not(.is-away) > .link { order: 3; } .hit.is-code { white-space: normal; }
+  .stopped { grid-template-rows: none; }
 }
 @media (max-width: 380px) { .bar-in { gap: 10px; } .marker[aria-pressed="true"] { padding: 0 9px; } }
-@media (max-width: 360px) { .jump.is-away { flex-wrap: wrap; padding-top: 10px; } .jump:not(.is-away) { flex-direction: column; align-items: flex-start; } .jump:not(.is-away) > span { flex: none; white-space: normal; } }
 @media (max-width: 345px) { .marker-what { display: none; } .top { gap: 0 10px; } .name { font-size: 20px; } .nav { gap: 12px; font-size: 15px; } }
